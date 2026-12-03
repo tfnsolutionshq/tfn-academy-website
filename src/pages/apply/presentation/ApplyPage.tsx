@@ -113,6 +113,7 @@ interface ApplyFormState {
   support: string;
   fin: string;
   cv: string;
+  cvFile: File | null;
   consent: boolean;
   prev: boolean;
   disc: ActiveDiscount | null;
@@ -153,6 +154,7 @@ const freshApply = (): ApplyFormState => ({
   support: '',
   fin: '',
   cv: '',
+  cvFile: null,
   consent: false,
   prev: true,
   disc: null,
@@ -341,7 +343,7 @@ export default function ApplyPage() {
 
   const validateStep = (step: number): boolean => {
     const e: Record<string, string> = {};
-    const sc = A.type === 'scholarship' ? SCHOLS.find((x) => x.id === A.schol) : undefined;
+    const sc = A.type === 'scholarship' ? liveSchols.find((x) => x.id === A.schol) : undefined;
     const a = ageOf(A.dob);
     const t = A.t ? findTrack(A.t) : undefined;
 
@@ -399,6 +401,9 @@ export default function ApplyPage() {
         if (sc.rule === 'minor' && a !== null && a >= 18 && !e.dob) {
           e.dob = 'The Young Innovators Bursary is for children and teenagers under 18.';
         }
+        if (A.cvFile && A.cvFile.size > 5 * 1024 * 1024) {
+          e.cv = 'Supporting document must be 5 MB or smaller.';
+        }
       }
 
       if (!A.consent) e.consent = 'Tick the box so we can process your application.';
@@ -453,9 +458,9 @@ export default function ApplyPage() {
           ? {
               scholarship_code: A.schol || null,
               motivation: A.motive.trim(),
-              supporting_details: A.support.trim(),
+              supporting_info: A.support.trim(),
               ...(A.fin.trim() ? { financial_circumstances: A.fin.trim() } : {}),
-              ...(A.cv.trim() ? { portfolio_url: A.cv.trim() } : {}),
+              ...(A.cvFile ? { document: A.cvFile } : {}),
             }
           : {}),
         ...(isMinorApplicant
@@ -516,8 +521,10 @@ export default function ApplyPage() {
             heard_about: 'heard',
             environment: 'env',
             motivation: 'motive',
+            supporting_info: 'support',
             supporting_details: 'support',
             financial_circumstances: 'fin',
+            document: 'cv',
             guardian_name: 'guardian',
             guardian_phone: 'gphone',
           };
@@ -749,7 +756,7 @@ export default function ApplyPage() {
   if (applied) {
     const t = findTrack(applied.t) || TRACKS[0];
     const sc =
-      applied.kind === 'scholarship' ? SCHOLS.find((x) => x.id === applied.schol) : undefined;
+      applied.kind === 'scholarship' ? liveSchols.find((x) => x.id === applied.schol) : undefined;
     const first = applied.name.split(' ')[0];
 
     if (applied.kind === 'paid') {
@@ -1323,7 +1330,7 @@ export default function ApplyPage() {
                       [
                         [
                           'paid',
-                          'Enrol and pay',
+                          'Enrol',
                           'Choose a programme and pay the standard course fee to secure your seat.',
                         ],
                         [
@@ -1905,24 +1912,40 @@ export default function ApplyPage() {
                           </div>
                         ) : null}
 
-                        <div className="fld">
+                        <div className={`fld ${err.cv ? 'err' : ''}`.trim()}>
                           <label>
                             Supporting documents <span className="muted">(optional)</span>
                           </label>
                           <label className="upload">
                             <Icon name="file-up" />
                             <span id="cvname-apply">
-                              {A.cv || 'Choose a file (PDF, Word or image)'}
+                              {A.cv || 'Choose a file (PDF, Word or image, max 5 MB)'}
                             </span>
                             <input
                               type="file"
-                              accept=".pdf,.doc,.docx,image/*"
+                              accept=".pdf,.doc,.docx,.jpg,.jpeg,.png,.webp,image/*"
                               onChange={(e) => {
-                                const f = e.target.files?.[0];
-                                updateField('cv', f ? f.name : '');
+                                const f = e.target.files?.[0] || null;
+                                setA((prev) => ({
+                                  ...prev,
+                                  cv: f ? f.name : '',
+                                  cvFile: f,
+                                }));
+                                setErr((prev) => {
+                                  if (!prev.cv) return prev;
+                                  const next = { ...prev };
+                                  delete next.cv;
+                                  return next;
+                                });
                               }}
                             />
                           </label>
+                          {err.cv ? (
+                            <span className="emsg">
+                              <Icon name="circle-alert" />
+                              {err.cv}
+                            </span>
+                          ) : null}
                         </div>
                       </>
                     ) : null}
@@ -2016,7 +2039,7 @@ export default function ApplyPage() {
                           'Application',
                           A.type === 'scholarship' && sc
                             ? 'Scholarship: ' + sc.n
-                            : 'Enrol and pay',
+                            : 'Enrol',
                           1,
                         ],
                         ['Programme', t.short, 1],
@@ -2089,10 +2112,6 @@ export default function ApplyPage() {
                     <div className="costbox">
                       <div>
                         <span className="muted">Course fee</span>
-                        <b>{selectedFeeLabel}</b>
-                      </div>
-                      <div>
-                        <span className="muted">Total due next</span>
                         <b>{selectedFeeLabel}</b>
                       </div>
                     </div>

@@ -8,7 +8,7 @@ export function StepReview({ form }: { form: ApplyFormState }) {
   const scholarship = SCHOLARSHIPS.find((s) => s.id === form.scholarshipId);
 
   const rows: [string, string][] = [
-    ['Path', form.path === 'paid' ? 'Enrol and pay' : 'Scholarship application'],
+    ['Path', form.path === 'paid' ? 'Enrol' : 'Scholarship application'],
     ['Programme', programme?.name ?? '-'],
     ...(scholarship ? ([['Scholarship', `${scholarship.n} (${scholarship.pct}%)`]] as [string, string][]) : []),
     ['Name', form.fullName],

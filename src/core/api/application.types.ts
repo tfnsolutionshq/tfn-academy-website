@@ -21,9 +21,9 @@ export interface ApiApplicationPayload {
   // Conditional scholarship fields
   scholarship_code?: string | null;
   motivation?: string;
-  supporting_details?: string;
+  supporting_info?: string;
   financial_circumstances?: string;
-  portfolio_url?: string;
+  document?: File | null;
   // Conditional minor (< 18) fields
   guardian_name?: string;
   guardian_phone?: string;

@@ -23,7 +23,7 @@ export function StepCourse({ form, update, errors }: Props) {
           }`}
         >
           <Icon name="credit-card" size={22} className="mb-2 text-brand" />
-          <div className="font-bold">Enrol and pay</div>
+          <div className="font-bold">Enrol</div>
           <p className="mt-1 text-sm text-muted">Pay the standard course fee and get matched to a cohort right away.</p>
         </button>
         <button
