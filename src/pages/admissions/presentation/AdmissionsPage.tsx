@@ -1,16 +1,21 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { FAQS, TRACKS, findCategory, findTrack } from '@/shared/constants/academyData';
 import { Icon } from '@/shared/components/ui/Icon';
 import {
   CtaBand,
   CustomDropdown,
   FaqList,
-  OdTag,
   Photo,
 } from '@/shared/components/ui/Illustrations';
+import { FaqSkeleton, SectionError, Skeleton, SkeletonText } from '@/shared/components/ui/Loading';
 import { useSite } from '@/shared/context/SiteContext';
-import { useFaqsQuery } from '@/hooks/queries';
+import {
+  mapApiDetailToTrack,
+  useFaqsQuery,
+  useProgrammeCategoriesQuery,
+  useProgrammeDetailQuery,
+  useProgrammesQuery,
+} from '@/hooks/queries';
 import type { FaqItem } from '@/shared/types/academy';
 
 const ADM_CHIPS: Array<[id: string, label: string]> = [
@@ -36,26 +41,71 @@ const ADM_STEPS: Array<[title: string, desc: string]> = [
 ];
 
 export default function AdmissionsPage() {
-  const { startApplyNew } = useSite();
-  const [toolSlug, setToolSlug] = useState('frontend');
-  const { data: apiFaqs } = useFaqsQuery();
+  const { startApplyNew, features } = useSite();
+  const [toolSlug, setToolSlug] = useState('');
+
+  const {
+    data: apiFaqs,
+    isLoading: isFaqsLoading,
+    isError: isFaqsError,
+    refetch: refetchFaqs,
+  } = useFaqsQuery();
+  const { data: apiCategories } = useProgrammeCategoriesQuery();
+  const {
+    data: apiProgrammesPage,
+    isLoading: isProgsLoading,
+    isError: isProgsError,
+    refetch: refetchProgs,
+  } = useProgrammesQuery({ per_page: 100 });
+
+  useEffect(() => {
+    if (!toolSlug && apiProgrammesPage?.data && apiProgrammesPage.data.length > 0) {
+      setToolSlug(apiProgrammesPage.data[0].slug);
+    }
+  }, [apiProgrammesPage?.data, toolSlug]);
+
+  const {
+    data: apiToolDetail,
+    isLoading: isToolDetailLoading,
+    isError: isToolDetailError,
+    refetch: refetchToolDetail,
+  } = useProgrammeDetailQuery(toolSlug || undefined);
 
   const faqItems = useMemo<FaqItem[]>(() => {
-    if (apiFaqs && apiFaqs.length > 0) {
-      return [...apiFaqs]
-        .sort((a, b) => a.sort_order - b.sort_order)
-        .map((f) => [f.question, f.answer]);
-    }
-    return FAQS;
+    if (!apiFaqs) return [];
+    return [...apiFaqs]
+      .sort((a, b) => a.sort_order - b.sort_order)
+      .map((f) => [f.question, f.answer]);
   }, [apiFaqs]);
 
-  const tool = findTrack(toolSlug) || TRACKS[0];
-  const progOpts = TRACKS.map((t) => ({
-    v: t.slug,
-    l: t.short,
-    ic: t.ic,
-    g: findCategory(t.cat)?.name,
-  }));
+  const categoryNameMap = useMemo(() => {
+    const map: Record<string, string> = {};
+    for (const c of apiCategories || []) {
+      map[c.slug] = c.name;
+    }
+    return map;
+  }, [apiCategories]);
+
+  const progOpts = useMemo(
+    () =>
+      (apiProgrammesPage?.data || []).map((t) => ({
+        v: t.slug,
+        l: t.short_name,
+        ic: t.icon || 'blocks',
+        g: categoryNameMap[t.category] || t.category,
+      })),
+    [apiProgrammesPage?.data, categoryNameMap],
+  );
+
+  const toolSummary = useMemo(
+    () => (apiProgrammesPage?.data || []).find((p) => p.slug === toolSlug),
+    [apiProgrammesPage?.data, toolSlug],
+  );
+
+  const toolDetail = useMemo(
+    () => (apiToolDetail ? mapApiDetailToTrack(apiToolDetail) : null),
+    [apiToolDetail],
+  );
 
   return (
     <>
@@ -100,7 +150,7 @@ export default function AdmissionsPage() {
             <Icon name="smile" />
             <div>
               <b>No minimum age</b>
-              <span>Plus Kids & Teens programmes</span>
+              <span>{features.kids ? 'Plus Kids & Teens programmes' : 'Open to all ages'}</span>
             </div>
           </div>
           <div className="s">
@@ -162,24 +212,31 @@ export default function AdmissionsPage() {
                 </p>
               </div>
             </div>
-            <div className="req">
-              <Icon name="smile" />
-              <div>
-                <b>Children and teenagers</b>
-                <p>
-                  There is no minimum age. Younger learners join our holiday programmes.{' '}
-                  <Link to="/kids">See Kids & Teens</Link>.
-                </p>
+            {features.kids ? (
+              <div className="req">
+                <Icon name="smile" />
+                <div>
+                  <b>Children and teenagers</b>
+                  <p>
+                    There is no minimum age. Younger learners join our holiday programmes.{' '}
+                    <Link to="/kids">See Kids & Teens</Link>.
+                  </p>
+                </div>
               </div>
-            </div>
+            ) : null}
             <div className="req">
               <Icon name="briefcase" />
               <div>
                 <b>Professionals and business owners</b>
                 <p>
                   Upgrade your skills or learn to run parts of your business yourself.
-                  Organisations can also book{' '}
-                  <Link to="/corporate-training">corporate training</Link>.
+                  {features.corporate ? (
+                    <>
+                      {' '}
+                      Organisations can also book{' '}
+                      <Link to="/corporate-training">corporate training</Link>.
+                    </>
+                  ) : null}
                 </p>
               </div>
             </div>
@@ -212,9 +269,6 @@ export default function AdmissionsPage() {
                 Coming soon
               </span>
             </div>
-          </div>
-          <div className="review-only">
-            <OdTag id="OD-09" />
           </div>
         </div>
       </section>
@@ -279,43 +333,79 @@ export default function AdmissionsPage() {
               are free.
             </p>
           </div>
-          <div className="toolsel">
-            <div className="panel" style={{ padding: 28 }}>
-              <div className="fld">
-                <label htmlFor="dd-adm.tool">Programme</label>
-                <CustomDropdown
-                  id="adm.tool"
-                  value={toolSlug}
-                  onChange={setToolSlug}
-                  options={progOpts}
-                  placeholder="Select a programme"
-                />
-              </div>
-              <p className="muted small" style={{ marginTop: 14 }}>
-                {tool.line}
-              </p>
-              <p style={{ marginTop: 18 }}>
-                <Link className="tlink" to={`/programmes/${tool.slug}`}>
-                  View full programme <Icon name="arrow-right" />
-                </Link>
-              </p>
-            </div>
 
-            <div className="panel" style={{ padding: 28, display: 'grid', gap: 18 }}>
-              <div>
-                <h3 style={{ fontSize: '1.1rem', marginBottom: 8 }}>Tools and accounts</h3>
-                <p className="muted">{tool.tools}</p>
-              </div>
-              {tool.levels.map((l) => (
-                <div key={l.kind} className="callout">
-                  <Icon name={l.kind === 'Advanced' ? 'zap' : 'check'} />
-                  <span>
-                    <b>{l.kind === 'Single course' ? 'Who it’s for' : l.kind}:</b> {l.pre}
-                  </span>
+          {isProgsError && !apiProgrammesPage ? (
+            <SectionError
+              title="Couldn’t load programmes"
+              message="We couldn’t load programme tools right now."
+              onRetry={() => void refetchProgs()}
+            />
+          ) : (
+            <div className="toolsel">
+              <div className="panel" style={{ padding: 28 }}>
+                <div className="fld">
+                  <label htmlFor="dd-adm.tool">Programme</label>
+                  {isProgsLoading && !apiProgrammesPage ? (
+                    <Skeleton height="48px" radius="12px" />
+                  ) : (
+                    <CustomDropdown
+                      id="adm.tool"
+                      value={toolSlug}
+                      onChange={setToolSlug}
+                      options={progOpts}
+                      placeholder="Select a programme"
+                    />
+                  )}
                 </div>
-              ))}
+                {toolDetail?.line || toolSummary?.tagline ? (
+                  <p className="muted small" style={{ marginTop: 14 }}>
+                    {toolDetail?.line || toolSummary?.tagline}
+                  </p>
+                ) : null}
+                {toolSlug ? (
+                  <p style={{ marginTop: 18 }}>
+                    <Link className="tlink" to={`/programmes/${toolSlug}`}>
+                      View full programme <Icon name="arrow-right" />
+                    </Link>
+                  </p>
+                ) : null}
+              </div>
+
+              <div className="panel" style={{ padding: 28, display: 'grid', gap: 18 }}>
+                {isToolDetailLoading || (isProgsLoading && !toolSlug) ? (
+                  <>
+                    <div style={{ display: 'grid', gap: 10 }}>
+                      <Skeleton width="180px" height="20px" radius="6px" />
+                      <SkeletonText lines={2} lastLineWidth="80%" />
+                    </div>
+                    <Skeleton height="64px" radius="14px" />
+                  </>
+                ) : isToolDetailError ? (
+                  <SectionError
+                    compact
+                    title="Couldn’t load tools"
+                    message="We couldn’t load requirements for this programme."
+                    onRetry={() => void refetchToolDetail()}
+                  />
+                ) : toolDetail ? (
+                  <>
+                    <div>
+                      <h3 style={{ fontSize: '1.1rem', marginBottom: 8 }}>Tools and accounts</h3>
+                      <p className="muted">{toolDetail.tools || 'Standard free learning tools.'}</p>
+                    </div>
+                    {toolDetail.levels.map((l) => (
+                      <div key={l.kind} className="callout">
+                        <Icon name={l.kind === 'Advanced' ? 'zap' : 'check'} />
+                        <span>
+                          <b>{l.kind === 'Single course' ? 'Who it’s for' : l.kind}:</b> {l.pre}
+                        </span>
+                      </div>
+                    ))}
+                  </>
+                ) : null}
+              </div>
             </div>
-          </div>
+          )}
         </div>
       </section>
 
@@ -336,9 +426,6 @@ export default function AdmissionsPage() {
               </div>
             ))}
           </div>
-          <div className="review-only">
-            <OdTag id="OD-04" />
-          </div>
         </div>
       </section>
 
@@ -347,7 +434,18 @@ export default function AdmissionsPage() {
           <div>
             <h2>Frequently asked questions</h2>
           </div>
-          <FaqList items={faqItems} />
+          {isFaqsLoading && !apiFaqs ? (
+            <FaqSkeleton rows={6} />
+          ) : isFaqsError && !apiFaqs ? (
+            <SectionError
+              compact
+              title="Couldn’t load FAQs"
+              message="We couldn’t load frequently asked questions right now."
+              onRetry={() => void refetchFaqs()}
+            />
+          ) : (
+            <FaqList items={faqItems} />
+          )}
         </div>
       </section>
 

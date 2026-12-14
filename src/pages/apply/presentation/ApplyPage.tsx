@@ -3,28 +3,20 @@ import { Link } from 'react-router-dom';
 import PaystackPop from '@paystack/inline-js';
 import {
   BANK,
-  COURSE_FEE,
   EMAIL_REGEX,
-  HUB_ADDRESS,
   NG_PHONE_REGEX,
-  PAY_WINDOW_MIN,
-  PROMOS,
-  SCHOLS,
-  SEATS,
   STATES,
-  TRACKS,
   WHATSAPP_LINK,
-  findCategory,
-  findTrack,
 } from '@/shared/constants/academyData';
 import type { PromoCode, Scholarship } from '@/shared/types/academy';
 import { Icon } from '@/shared/components/ui/Icon';
 import { CustomDropdown } from '@/shared/components/ui/Illustrations';
-import { Spinner } from '@/shared/components/ui/Loading';
+import { SectionError, Skeleton, Spinner } from '@/shared/components/ui/Loading';
 import { useSite } from '@/shared/context/SiteContext';
 import { useToast } from '@/shared/context/ToastContext';
 import {
   mapApiDetailToTrack,
+  mapApiSummaryToTrack,
   useInitiatePaymentMutation,
   useMarkTransferMadeMutation,
   usePaymentStatusQuery,
@@ -59,7 +51,6 @@ const ymd = (d: Date) =>
 const covShort = (x: Scholarship) => x.pct + '%';
 const covLong = (x: Scholarship) =>
   x.pct === 100 ? 'Full tuition (100%)' : `Partial (${x.pct}%)`;
-const seatsOf = (slug: string) => SEATS[slug] ?? 10;
 
 function ageOf(dob: string): number | null {
   if (!dob) return null;
@@ -128,6 +119,11 @@ interface AppliedRecord extends ApplyFormState {
   paidAt?: string;
   amount?: number;
   discount?: number;
+  courseFeeNaira?: number;
+  progShort?: string;
+  progTools?: string;
+  scholName?: string;
+  scholPct?: number;
 }
 
 const freshApply = (): ApplyFormState => ({
@@ -161,22 +157,24 @@ const freshApply = (): ApplyFormState => ({
   pay: { method: '', deadline: 0, state: 'idle', ref: '' },
 });
 
-function receiptHTML(a: AppliedRecord) {
-  const t = findTrack(a.t);
-  const sc = a.kind === 'scholarship' ? SCHOLS.find((x) => x.id === a.schol) : undefined;
+function receiptHTML(
+  a: AppliedRecord,
+  opts: { siteName: string; hubAddress: string; decisionDays: number },
+) {
   const paid = a.kind === 'paid';
+  const feeNaira = a.courseFeeNaira || 0;
   const rows: Array<[string, string]> = [
     ['Reference', a.ref],
     ['Date', a.paidAt || new Date().toLocaleString('en-GB')],
     ['Applicant', a.name],
     ['Email', a.email],
     ['Phone', a.phone],
-    ['Programme', t?.short || ''],
+    ['Programme', a.progShort || a.t],
     ...(a.start ? ([['Starting point', a.start]] as Array<[string, string]>) : []),
     ['Training', 'In-person, TFN Hub, Awka'],
     ...(paid
       ? ([
-          ['Course fee', ngn(COURSE_FEE)],
+          ...(feeNaira ? ([['Course fee', ngn(feeNaira)]] as Array<[string, string]>) : []),
           ...(a.discount && a.disc
             ? ([['Discount (' + a.disc.code + ')', '-' + ngn(a.discount)]] as Array<
                 [string, string]
@@ -187,21 +185,31 @@ function receiptHTML(a: AppliedRecord) {
           ['Status', 'Paid and confirmed'],
         ] as Array<[string, string]>)
       : ([
-          ['Scholarship', sc?.n || ''],
+          ['Scholarship', a.scholName || a.schol],
           [
             'Coverage if awarded',
-            sc ? `${covShort(sc)} (${ngn(Math.round((COURSE_FEE * sc.pct) / 100))})` : '',
+            a.scholPct !== undefined
+              ? `${a.scholPct}%${feeNaira ? ` (${ngn(Math.round((feeNaira * a.scholPct) / 100))})` : ''}`
+              : '',
           ],
           ['Status', 'Application received'],
         ] as Array<[string, string]>)),
   ];
 
-  return `<!doctype html><html lang="en"><meta charset="utf-8"><title>${paid ? 'Payment receipt' : 'Application receipt'} ${esc(a.ref)}</title><style>body{font:16px/1.6 system-ui,sans-serif;max-width:680px;margin:40px auto;padding:0 20px;color:#0B1230}h1{margin:0}small{color:#5C668A}table{width:100%;border-collapse:collapse;margin-top:24px}td{padding:10px 8px;border-bottom:1px solid #E3E7F2}td:first-child{color:#5C668A;width:42%}.b{display:inline-block;margin-top:14px;padding:6px 14px;border-radius:99px;background:#FFE9D6;font-weight:700}</style><body><h1>TFN Academy</h1><small>A subsidiary of TFN Solutions</small><h2>${paid ? 'Payment receipt' : 'Scholarship application receipt'}</h2><span class="b">${esc(a.ref)}</span><table>${rows.map(([k, v]) => `<tr><td>${esc(k)}</td><td><b>${esc(v)}</b></td></tr>`).join('')}</table><p style="margin-top:28px"><small>${paid ? 'Join your cohort community using the WhatsApp link sent with this receipt. Admissions will share your onboarding details.' : 'We will contact you about the online aptitude test. You will receive a decision within 5 working days.'}<br>Office B31, 4th Floor, Awka Trade Centre Complex, Plot 71 Emeka Anyaoku Boulevard, Aroma Junction, 420110, Awka.</small></p></body></html>`;
+  return `<!doctype html><html lang="en"><meta charset="utf-8"><title>${paid ? 'Payment receipt' : 'Application receipt'} ${esc(a.ref)}</title><style>body{font:16px/1.6 system-ui,sans-serif;max-width:680px;margin:40px auto;padding:0 20px;color:#0B1230}h1{margin:0}small{color:#5C668A}table{width:100%;border-collapse:collapse;margin-top:24px}td{padding:10px 8px;border-bottom:1px solid #E3E7F2}td:first-child{color:#5C668A;width:42%}.b{display:inline-block;margin-top:14px;padding:6px 14px;border-radius:99px;background:#FFE9D6;font-weight:700}</style><body><h1>${esc(opts.siteName)}</h1><small>A subsidiary of TFN Solutions</small><h2>${paid ? 'Payment receipt' : 'Scholarship application receipt'}</h2><span class="b">${esc(a.ref)}</span><table>${rows.map(([k, v]) => `<tr><td>${esc(k)}</td><td><b>${esc(v)}</b></td></tr>`).join('')}</table><p style="margin-top:28px"><small>${paid ? 'Join your cohort community using the WhatsApp link sent with this receipt. Admissions will share your onboarding details.' : `We will contact you about the online aptitude test. You will receive a decision within ${opts.decisionDays} working days.`}<br>${esc(opts.hubAddress)}.</small></p></body></html>`;
 }
 
 export default function ApplyPage() {
   const { showToast } = useToast();
-  const { applyPreset } = useSite();
+  const {
+    applyPreset,
+    siteName,
+    hubAddress,
+    courseFeeLabel,
+    courseFeeNaira,
+    paymentWindowMinutes,
+    scholarshipDecisionDays,
+  } = useSite();
 
   const [A, setA] = useState<ApplyFormState>(freshApply);
   const [err, setErr] = useState<Record<string, string>>({});
@@ -214,9 +222,19 @@ export default function ApplyPage() {
   const [promoData, setPromoData] = useState<ApiPromoValidateResponse | null>(null);
   const [isFetchingReceipt, setIsFetchingReceipt] = useState(false);
 
-  const { data: apiProgrammesPage } = useProgrammesQuery({ per_page: 50 });
+  const {
+    data: apiProgrammesPage,
+    isLoading: isProgsLoading,
+    isError: isProgsError,
+    refetch: refetchProgs,
+  } = useProgrammesQuery({ per_page: 100 });
   const { data: apiCategories } = useProgrammeCategoriesQuery();
-  const { data: apiScholarships } = useScholarshipsQuery();
+  const {
+    data: apiScholarships,
+    isLoading: isScholsLoading,
+    isError: isScholsError,
+    refetch: refetchSchols,
+  } = useScholarshipsQuery();
   const { data: apiProgDetail } = useProgrammeDetailQuery(A.t || undefined);
   const {
     mutateAsync: submitApplication,
@@ -249,7 +267,7 @@ export default function ApplyPage() {
   });
 
   const liveSeatsMap = useMemo(() => {
-    const map: Record<string, number> = { ...SEATS };
+    const map: Record<string, number> = {};
     if (apiProgrammesPage?.data) {
       for (const p of apiProgrammesPage.data) {
         map[p.slug] = p.seats_available;
@@ -259,28 +277,26 @@ export default function ApplyPage() {
   }, [apiProgrammesPage?.data]);
 
   const liveSchols = useMemo<Scholarship[]>(() => {
-    if (apiScholarships && apiScholarships.length > 0) {
-      return apiScholarships.map((s) => ({
-        id: s.code,
-        n: s.name,
-        pct: s.percent,
-        ic: s.icon || 'award',
-        tag: s.badge || undefined,
-        d: s.description,
-        req: s.requirements || [],
-        ask: s.applicant_prompt || '',
-        fin: Boolean(s.requires_financial_circumstances),
-        rule:
-          s.eligibility_rule?.type === 'gender'
-            ? 'female'
-            : s.eligibility_rule?.type === 'age_range'
-              ? 'age1830'
-              : s.eligibility_rule?.type === 'max_age_exclusive'
-                ? 'minor'
-                : undefined,
-      }));
-    }
-    return SCHOLS;
+    if (!apiScholarships) return [];
+    return apiScholarships.map((s) => ({
+      id: s.code,
+      n: s.name,
+      pct: s.percent,
+      ic: s.icon || 'award',
+      tag: s.badge || undefined,
+      d: s.description,
+      req: s.requirements || [],
+      ask: s.applicant_prompt || '',
+      fin: Boolean(s.requires_financial_circumstances),
+      rule:
+        s.eligibility_rule?.type === 'gender'
+          ? 'female'
+          : s.eligibility_rule?.type === 'age_range'
+            ? 'age1830'
+            : s.eligibility_rule?.type === 'max_age_exclusive'
+              ? 'minor'
+              : undefined,
+    }));
   }, [apiScholarships]);
 
   useEffect(() => {
@@ -294,13 +310,13 @@ export default function ApplyPage() {
         base.type = 'scholarship';
         base.schol = applyPreset.schol || '';
       } else if (applyPreset.t) {
-        const tr = findTrack(applyPreset.t);
+        const summary = apiProgrammesPage?.data?.find((p) => p.slug === applyPreset.t);
         base.t = applyPreset.t;
-        base.start = tr && tr.levels.length === 1 ? 'Beginner' : '';
+        base.start = summary && (summary.level_kinds?.length || 0) <= 1 ? 'Beginner' : '';
       }
       setA(base);
     }
-  }, [applyPreset]);
+  }, [applyPreset, apiProgrammesPage?.data]);
 
   useEffect(() => {
     if (
@@ -334,18 +350,32 @@ export default function ApplyPage() {
     });
   };
 
+  const baseCourseFeeNaira =
+    apiProgDetail?.slug === A.t && typeof apiProgDetail?.fee_kobo === 'number'
+      ? Math.round(apiProgDetail.fee_kobo / 100)
+      : (courseFeeNaira ?? 0);
+
   const discountOf = (state: ApplyFormState) => {
     const d = state.disc;
-    if (!d) return 0;
-    return d.pct ? Math.round((COURSE_FEE * d.pct) / 100) : Math.min(d.flat || 0, COURSE_FEE);
+    if (!d || !baseCourseFeeNaira) return 0;
+    return d.pct
+      ? Math.round((baseCourseFeeNaira * d.pct) / 100)
+      : Math.min(d.flat || 0, baseCourseFeeNaira);
   };
-  const payDue = (state: ApplyFormState) => Math.max(0, COURSE_FEE - discountOf(state));
+  const payDue = (state: ApplyFormState) => Math.max(0, baseCourseFeeNaira - discountOf(state));
+
+  const t = useMemo(() => {
+    if (apiProgDetail && apiProgDetail.slug === A.t) {
+      return mapApiDetailToTrack(apiProgDetail);
+    }
+    const summary = apiProgrammesPage?.data?.find((p) => p.slug === A.t);
+    return summary ? mapApiSummaryToTrack(summary) : undefined;
+  }, [apiProgDetail, apiProgrammesPage?.data, A.t]);
 
   const validateStep = (step: number): boolean => {
     const e: Record<string, string> = {};
     const sc = A.type === 'scholarship' ? liveSchols.find((x) => x.id === A.schol) : undefined;
     const a = ageOf(A.dob);
-    const t = A.t ? findTrack(A.t) : undefined;
 
     if (step === 1) {
       if (A.type === 'scholarship' && !A.schol) e.schol = 'Choose a scholarship to continue.';
@@ -483,10 +513,20 @@ export default function ApplyPage() {
             : 'TFN-' + String(Math.floor(10000 + Math.random() * 90000)));
 
         if (A.type === 'scholarship') {
+          const matchedSchol = liveSchols.find((x) => x.id === A.schol);
+          const feeNaira =
+            typeof res?.course_fee_kobo === 'number'
+              ? Math.round(res.course_fee_kobo / 100)
+              : baseCourseFeeNaira;
           const rec: AppliedRecord = {
             ...A,
             ref: serverRef,
             kind: 'scholarship',
+            courseFeeNaira: feeNaira,
+            progShort: t?.short || A.t,
+            progTools: t?.tools || '',
+            scholName: matchedSchol?.n,
+            scholPct: matchedSchol?.pct,
           };
           setApplied(rec);
           setApplicationRef('');
@@ -587,6 +627,12 @@ export default function ApplyPage() {
         : new Date().toLocaleString('en-GB'),
       amount: paidAmount,
       discount: paidDiscount,
+      courseFeeNaira:
+        paymentRes && typeof paymentRes.fee_kobo === 'number'
+          ? Math.round(paymentRes.fee_kobo / 100)
+          : baseCourseFeeNaira,
+      progShort: t?.short || form.t,
+      progTools: t?.tools || '',
     });
     sessionStorage.removeItem('tfn_pending_payment');
     setApplicationRef('');
@@ -700,7 +746,18 @@ export default function ApplyPage() {
       }
     }
     const el = document.createElement('a');
-    el.href = URL.createObjectURL(new Blob([receiptHTML(applied)], { type: 'text/html' }));
+    el.href = URL.createObjectURL(
+      new Blob(
+        [
+          receiptHTML(applied, {
+            siteName,
+            hubAddress,
+            decisionDays: scholarshipDecisionDays,
+          }),
+        ],
+        { type: 'text/html' },
+      ),
+    );
     el.download = `TFN-Academy-receipt-${applied.ref}.html`;
     document.body.appendChild(el);
     el.click();
@@ -708,13 +765,6 @@ export default function ApplyPage() {
     setTimeout(() => URL.revokeObjectURL(el.href), 2000);
     showToast('Receipt downloaded');
   };
-
-  const t = useMemo(() => {
-    if (apiProgDetail && apiProgDetail.slug === A.t) {
-      return mapApiDetailToTrack(apiProgDetail);
-    }
-    return A.t ? findTrack(A.t) : undefined;
-  }, [apiProgDetail, A.t]);
 
   const categoryNameMap = useMemo(() => {
     const map: Record<string, string> = {};
@@ -727,36 +777,30 @@ export default function ApplyPage() {
   }, [apiCategories]);
 
   const progOptsSeats = useMemo(() => {
-    if (apiProgrammesPage?.data && apiProgrammesPage.data.length > 0) {
-      return apiProgrammesPage.data.map((p) => {
-        const seats = p.seats_available;
-        return {
-          v: p.slug,
-          l: p.short_name,
-          ic: p.icon || 'blocks',
-          g: categoryNameMap[p.category] || findCategory(p.category)?.name || p.category,
-          r: `${seats} seats left`,
-          rc: seats < 8 ? 'low' : '',
-        };
-      });
-    }
-    return TRACKS.map((tr) => {
-      const seats = liveSeatsMap[tr.slug] ?? seatsOf(tr.slug);
+    if (!apiProgrammesPage?.data) return [];
+    return apiProgrammesPage.data.map((p) => {
+      const seats = p.seats_available;
       return {
-        v: tr.slug,
-        l: tr.short,
-        ic: tr.ic,
-        g: categoryNameMap[tr.cat] || findCategory(tr.cat)?.name,
+        v: p.slug,
+        l: p.short_name,
+        ic: p.icon || 'blocks',
+        g: categoryNameMap[p.category] || p.category,
         r: `${seats} seats left`,
         rc: seats < 8 ? 'low' : '',
       };
     });
-  }, [apiProgrammesPage?.data, categoryNameMap, liveSeatsMap]);
+  }, [apiProgrammesPage?.data, categoryNameMap]);
 
   if (applied) {
-    const t = findTrack(applied.t) || TRACKS[0];
+    const appliedShort = applied.progShort || t?.short || applied.t;
+    const appliedTools = applied.progTools || t?.tools || '';
     const sc =
-      applied.kind === 'scholarship' ? liveSchols.find((x) => x.id === applied.schol) : undefined;
+      applied.kind === 'scholarship'
+        ? liveSchols.find((x) => x.id === applied.schol)
+        : undefined;
+    const scholName = applied.scholName || sc?.n || 'scholarship';
+    const scholPct = applied.scholPct ?? sc?.pct ?? 0;
+    const appliedFee = applied.courseFeeNaira || 0;
     const first = applied.name.split(' ')[0];
 
     if (applied.kind === 'paid') {
@@ -769,7 +813,7 @@ export default function ApplyPage() {
               </div>
               <h2 style={{ fontSize: '2.3rem' }}>Payment confirmed</h2>
               <p className="muted">
-                Welcome to TFN Academy, {first}. Your seat for {t.short} is secured.
+                Welcome to {siteName}, {first}. Your seat for {appliedShort} is secured.
               </p>
               <div className="ref">
                 <Icon name="flag" />
@@ -816,7 +860,7 @@ export default function ApplyPage() {
               <dl className="summary" style={{ marginTop: 22 }}>
                 <div>
                   <dt>Programme</dt>
-                  <dd>{t.short}</dd>
+                  <dd>{appliedShort}</dd>
                   <span />
                 </div>
                 {applied.discount && applied.disc ? (
@@ -869,14 +913,16 @@ export default function ApplyPage() {
                     </span>
                   </span>
                 </div>
-                <div>
-                  <i>3</i>
-                  <span>
-                    <b>Get set up</b>
-                    <br />
-                    <span className="muted">Install your programme’s tools: {t.tools}</span>
-                  </span>
-                </div>
+                {appliedTools ? (
+                  <div>
+                    <i>3</i>
+                    <span>
+                      <b>Get set up</b>
+                      <br />
+                      <span className="muted">Install your programme’s tools: {appliedTools}</span>
+                    </span>
+                  </div>
+                ) : null}
               </div>
 
               <div className="wnav">
@@ -885,8 +931,8 @@ export default function ApplyPage() {
                   Download receipt
                 </button>
                 <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-                  <Link className="btn btn-line" to={`/programmes/${t.slug}`}>
-                    Back to {t.short}
+                  <Link className="btn btn-line" to={`/programmes/${applied.t}`}>
+                    Back to {appliedShort}
                   </Link>
                   <button
                     type="button"
@@ -907,7 +953,7 @@ export default function ApplyPage() {
       );
     }
 
-    const cov = sc ? Math.round((COURSE_FEE * sc.pct) / 100) : 0;
+    const cov = appliedFee ? Math.round((appliedFee * scholPct) / 100) : 0;
     return (
       <section className="sec">
         <div className="wrap" style={{ maxWidth: 820 }}>
@@ -917,8 +963,8 @@ export default function ApplyPage() {
             </div>
             <h2 style={{ fontSize: '2.3rem' }}>Application received</h2>
             <p className="muted">
-              Thank you, {first}. We have your {sc?.n} application for {t.short}, and we will get in
-              touch soon.
+              Thank you, {first}. We have your {scholName} application for {appliedShort}, and we
+              will get in touch soon.
             </p>
             <div className="ref">
               <Icon name="flag" />
@@ -976,11 +1022,11 @@ export default function ApplyPage() {
               <div>
                 <i>3</i>
                 <span>
-                  <b>Decision within 5 working days</b>
+                  <b>Decision within {scholarshipDecisionDays} working days</b>
                   <br />
                   <span className="muted">
-                    If awarded, {sc?.n} covers {sc ? covShort(sc) : ''} ({ngn(cov)}). The balance of{' '}
-                    {ngn(COURSE_FEE - cov)} is paid online or by bank transfer.
+                    If awarded, {scholName} covers {scholPct}%
+                    {appliedFee ? ` (${ngn(cov)}). The balance of ${ngn(Math.max(0, appliedFee - cov))} is paid online or by bank transfer.` : '.'}
                   </span>
                 </span>
               </div>
@@ -1015,18 +1061,18 @@ export default function ApplyPage() {
   const selectedSeats = t
     ? apiProgDetail?.slug === t.slug && apiProgDetail.seats_available !== undefined
       ? apiProgDetail.seats_available
-      : (liveSeatsMap[t.slug] ?? seatsOf(t.slug))
+      : (liveSeatsMap[t.slug] ?? 0)
     : 0;
   const liveFeeNaira =
     apiProgDetail?.slug === A.t && typeof apiProgDetail?.fee_kobo === 'number'
       ? Math.round(apiProgDetail.fee_kobo / 100)
-      : null;
+      : courseFeeNaira;
   const selectedFeeLabel =
     apiProgDetail?.slug === A.t && apiProgDetail?.fee
       ? apiProgDetail.fee
       : liveFeeNaira !== null
         ? ngn(liveFeeNaira)
-        : '—';
+        : courseFeeLabel || '—';
   const sc = A.type === 'scholarship' ? liveSchols.find((x) => x.id === A.schol) : undefined;
   const age = ageOf(A.dob);
   const minor = age !== null && age < 18;
@@ -1073,40 +1119,32 @@ export default function ApplyPage() {
     }
 
     const appRef = applicationRef || A.pay.ref;
-    if (appRef) {
-      try {
-        const res = await validatePromo({
-          code,
-          application_reference: appRef,
-        });
-        setPromoData(res);
-        setA((prev) => ({
-          ...prev,
-          disc: {
-            code: res.code,
-            label: res.label,
-            pct: res.type === 'percent' ? res.value : undefined,
-            flat: res.type !== 'percent' ? Math.round(res.discount_kobo / 100) : undefined,
-          },
-        }));
-        setPromoErr('');
-        setPromoText('');
-        showToast(`${res.code} applied: ${res.label}`);
-      } catch (error: unknown) {
-        const apiErr = error as { message?: string };
-        setPromoErr(apiErr?.message || 'That code isn’t valid or has expired.');
-      }
+    if (!appRef) {
+      setPromoErr('Please submit your application details first before applying a discount code.');
       return;
     }
 
-    const p = PROMOS[code];
-    if (!p) {
-      setPromoErr('That code isn’t valid or has expired.');
-    } else {
-      setA((prev) => ({ ...prev, disc: { code, ...p } }));
+    try {
+      const res = await validatePromo({
+        code,
+        application_reference: appRef,
+      });
+      setPromoData(res);
+      setA((prev) => ({
+        ...prev,
+        disc: {
+          code: res.code,
+          label: res.label,
+          pct: res.type === 'percent' ? res.value : undefined,
+          flat: res.type !== 'percent' ? Math.round(res.discount_kobo / 100) : undefined,
+        },
+      }));
       setPromoErr('');
       setPromoText('');
-      showToast(`${code} applied: ${p.label}`);
+      showToast(`${res.code} applied: ${res.label}`);
+    } catch (error: unknown) {
+      const apiErr = error as { message?: string };
+      setPromoErr(apiErr?.message || 'That code isn’t valid or has expired.');
     }
   };
 
@@ -1135,7 +1173,7 @@ export default function ApplyPage() {
       setActivePayment(res);
       const deadline = res.expires_at
         ? new Date(res.expires_at).getTime()
-        : Date.now() + (res.seconds_remaining ?? PAY_WINDOW_MIN * 60) * 1000;
+        : Date.now() + (res.seconds_remaining ?? paymentWindowMinutes * 60) * 1000;
       setNowMs(Date.now());
       setA((prev) => ({
         ...prev,
@@ -1286,7 +1324,7 @@ export default function ApplyPage() {
             <span>Apply</span>
           </div>
           <h1 style={{ maxWidth: 'none' }}>
-            {A.type === 'scholarship' ? 'Apply for a scholarship' : 'Apply to TFN Academy'}
+            {A.type === 'scholarship' ? 'Apply for a scholarship' : `Apply to ${siteName}`}
           </h1>
         </div>
       </section>
@@ -1365,27 +1403,40 @@ export default function ApplyPage() {
                   {A.type === 'scholarship' ? (
                     <>
                       <div style={{ marginTop: 24 }}>
-                        <div className={`fld ${err.schol ? 'err' : ''}`.trim()}>
-                          <label htmlFor="dd-apply.schol">Scholarship</label>
-                          <CustomDropdown
-                            id="apply.schol"
-                            value={A.schol}
-                            onChange={(v) => updateField('schol', v)}
-                            options={liveSchols.map((x) => ({
-                              v: x.id,
-                              l: x.n,
-                              ic: x.ic,
-                              r: covShort(x),
-                            }))}
-                            placeholder="Choose a scholarship"
+                        {isScholsError && !apiScholarships ? (
+                          <SectionError
+                            compact
+                            title="Couldn’t load scholarships"
+                            message="Please check your connection and try again."
+                            onRetry={() => void refetchSchols()}
                           />
-                          {err.schol ? (
-                            <span className="emsg">
-                              <Icon name="circle-alert" />
-                              {err.schol}
-                            </span>
-                          ) : null}
-                        </div>
+                        ) : (
+                          <div className={`fld ${err.schol ? 'err' : ''}`.trim()}>
+                            <label htmlFor="dd-apply.schol">Scholarship</label>
+                            {isScholsLoading && !apiScholarships ? (
+                              <Skeleton height="48px" radius="12px" />
+                            ) : (
+                              <CustomDropdown
+                                id="apply.schol"
+                                value={A.schol}
+                                onChange={(v) => updateField('schol', v)}
+                                options={liveSchols.map((x) => ({
+                                  v: x.id,
+                                  l: x.n,
+                                  ic: x.ic,
+                                  r: covShort(x),
+                                }))}
+                                placeholder="Choose a scholarship"
+                              />
+                            )}
+                            {err.schol ? (
+                              <span className="emsg">
+                                <Icon name="circle-alert" />
+                                {err.schol}
+                              </span>
+                            ) : null}
+                          </div>
+                        )}
                       </div>
                       {sc ? (
                         <div className="callout" style={{ marginTop: 14 }}>
@@ -1402,36 +1453,50 @@ export default function ApplyPage() {
                   ) : null}
 
                   <div style={{ marginTop: 24 }}>
-                    <div className={`fld ${err.t ? 'err' : ''}`.trim()}>
-                      <label htmlFor="dd-apply.t">Programme</label>
-                      <CustomDropdown
-                        id="apply.t"
-                        value={A.t}
-                        onChange={(v) => {
-                          const chosen = findTrack(v);
-                          setA((prev) => ({
-                            ...prev,
-                            t: v,
-                            start: chosen && chosen.levels.length === 1 ? 'Beginner' : '',
-                            prev: true,
-                          }));
-                          setErr((prev) => {
-                            const next = { ...prev };
-                            delete next.t;
-                            delete next.start;
-                            return next;
-                          });
-                        }}
-                        options={progOptsSeats}
-                        placeholder="Select a programme"
+                    {isProgsError && !apiProgrammesPage ? (
+                      <SectionError
+                        compact
+                        title="Couldn’t load programmes"
+                        message="Please check your connection and try again."
+                        onRetry={() => void refetchProgs()}
                       />
-                      {err.t ? (
-                        <span className="emsg">
-                          <Icon name="circle-alert" />
-                          {err.t}
-                        </span>
-                      ) : null}
-                    </div>
+                    ) : (
+                      <div className={`fld ${err.t ? 'err' : ''}`.trim()}>
+                        <label htmlFor="dd-apply.t">Programme</label>
+                        {isProgsLoading && !apiProgrammesPage ? (
+                          <Skeleton height="48px" radius="12px" />
+                        ) : (
+                          <CustomDropdown
+                            id="apply.t"
+                            value={A.t}
+                            onChange={(v) => {
+                              const chosen = apiProgrammesPage?.data?.find((p) => p.slug === v);
+                              setA((prev) => ({
+                                ...prev,
+                                t: v,
+                                start:
+                                  chosen && (chosen.level_kinds?.length || 0) <= 1 ? 'Beginner' : '',
+                                prev: true,
+                              }));
+                              setErr((prev) => {
+                                const next = { ...prev };
+                                delete next.t;
+                                delete next.start;
+                                return next;
+                              });
+                            }}
+                            options={progOptsSeats}
+                            placeholder="Select a programme"
+                          />
+                        )}
+                        {err.t ? (
+                          <span className="emsg">
+                            <Icon name="circle-alert" />
+                            {err.t}
+                          </span>
+                        ) : null}
+                      </div>
+                    )}
                   </div>
 
                   {t ? (
@@ -1466,36 +1531,42 @@ export default function ApplyPage() {
                                   ? 'Beginner and Advanced stages'
                                   : 'One complete course'}
                               </span>
-                              <span className="pill ac">{t.certs.length} certifications</span>
+                              {t.certs.length > 0 ? (
+                                <span className="pill ac">{t.certs.length} certifications</span>
+                              ) : null}
                               <span className="pill">In-person</span>
                             </div>
-                            <div>
-                              <h5>What you’ll cover</h5>
-                              <ol>
-                                {t.levels[0].mods
-                                  .filter(
-                                    (m) =>
-                                      !/^capstone/i.test(m.n) && !/^certification/i.test(m.n),
-                                  )
-                                  .slice(0, 5)
-                                  .map((m) => (
-                                    <li key={m.n}>{m.n}</li>
-                                  ))}
-                              </ol>
-                            </div>
-                            <div>
-                              <h5>Certifications</h5>
-                              <div className="chips">
-                                {t.certs.slice(0, 3).map((c) => (
-                                  <span key={c} className="tag">
-                                    {c}
-                                  </span>
-                                ))}
-                                {t.certs.length > 3 ? (
-                                  <span className="tag">+{t.certs.length - 3} more</span>
-                                ) : null}
+                            {t.levels[0]?.mods?.length ? (
+                              <div>
+                                <h5>What you’ll cover</h5>
+                                <ol>
+                                  {t.levels[0].mods
+                                    .filter(
+                                      (m) =>
+                                        !/^capstone/i.test(m.n) && !/^certification/i.test(m.n),
+                                    )
+                                    .slice(0, 5)
+                                    .map((m) => (
+                                      <li key={m.n}>{m.n}</li>
+                                    ))}
+                                </ol>
                               </div>
-                            </div>
+                            ) : null}
+                            {t.certs.length > 0 ? (
+                              <div>
+                                <h5>Certifications</h5>
+                                <div className="chips">
+                                  {t.certs.slice(0, 3).map((c) => (
+                                    <span key={c} className="tag">
+                                      {c}
+                                    </span>
+                                  ))}
+                                  {t.certs.length > 3 ? (
+                                    <span className="tag">+{t.certs.length - 3} more</span>
+                                  ) : null}
+                                </div>
+                              </div>
+                            ) : null}
                             <div>
                               <Link className="tlink" to={`/programmes/${t.slug}`}>
                                 Read the full programme <Icon name="arrow-right" />
@@ -1961,8 +2032,8 @@ export default function ApplyPage() {
                       />
                       <span>
                         <b>
-                          I confirm the information I have given is accurate and agree that TFN
-                          Academy can store and use it to manage my application.
+                          I confirm the information I have given is accurate and agree that{' '}
+                          {siteName} can store and use it to manage my application.
                         </b>
                         <span>We only use it to contact you about your application.</span>
                       </span>
@@ -2015,7 +2086,7 @@ export default function ApplyPage() {
                     <Icon name="map-pin" />
                     <div>
                       <b>TFN Hub, Awka</b>
-                      <span className="small muted">{HUB_ADDRESS}</span>
+                      <span className="small muted">{hubAddress}</span>
                     </div>
                   </div>
                   <p className="small muted" style={{ marginTop: 14 }}>
@@ -2122,7 +2193,8 @@ export default function ApplyPage() {
                       <Icon name="info" />
                       <span>
                         After you submit, we will contact you about the online aptitude test (about
-                        45 minutes). You will receive a decision within 5 working days.
+                        45 minutes). You will receive a decision within {scholarshipDecisionDays}{' '}
+                        working days.
                       </span>
                     </div>
                   ) : null}
@@ -2349,8 +2421,8 @@ export default function ApplyPage() {
                             Your payment window has expired
                           </div>
                           <p>
-                            For security, we hold your seat for {PAY_WINDOW_MIN} minutes at a time.
-                            Start a new window to get fresh payment details.
+                            For security, we hold your seat for {paymentWindowMinutes} minutes at a
+                            time. Start a new window to get fresh payment details.
                           </p>
                           <div style={{ marginTop: 14 }}>
                             <button
@@ -2468,7 +2540,7 @@ export default function ApplyPage() {
                                 <i
                                   id="pbar"
                                   style={{
-                                    width: `${Math.min(100, (left / (PAY_WINDOW_MIN * 60000)) * 100)}%`,
+                                    width: `${Math.min(100, (left / (paymentWindowMinutes * 60000)) * 100)}%`,
                                   }}
                                 />
                               </div>

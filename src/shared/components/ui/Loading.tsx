@@ -1,4 +1,5 @@
 import { useEffect, useState, type CSSProperties } from 'react';
+import { useSite } from '@/shared/context/SiteContext';
 
 export interface SpinnerProps {
   size?: 'xs' | 'sm' | 'md' | 'lg' | 'xl';
@@ -93,34 +94,67 @@ export interface PagePreloaderProps {
   exiting?: boolean;
   message?: string;
   className?: string;
+  brandName?: string;
+  brandMark?: string;
+  logoUrl?: string | null;
+  /** When false, renders a clean neutral loader without default brand name/colors to avoid FOUC */
+  brandReady?: boolean;
 }
 
 /**
- * Branded TFN Academy page preloader matching our visual identity
- * (TFN gradient mark, accent orb, Sora wordmark, and animated brand-to-accent progress bar).
+ * Branded page preloader matching the live CMS visual identity.
+ * While `brandReady` is false (awaiting `GET /settings/public`), displays a minimal neutral spinner
+ * so default fallback colours or titles never flash before live settings arrive.
  */
 export function PagePreloader({
   fullScreen = false,
   exiting = false,
   message = 'Learn. Build. Certify.',
   className = '',
+  brandName = 'TFN Academy',
+  brandMark = 'TFN',
+  logoUrl = null,
+  brandReady = true,
 }: PagePreloaderProps) {
+  if (!brandReady) {
+    return (
+      <div
+        className={`tfn-preloader ${fullScreen ? 'full-screen' : ''} ${exiting ? 'is-exiting' : ''} ${className}`.trim()}
+        role="status"
+        aria-live="polite"
+        aria-label="Loading"
+      >
+        <div className="tfn-preloader-inner">
+          <Spinner size="lg" variant="muted" label="Loading..." />
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div
       className={`tfn-preloader ${fullScreen ? 'full-screen' : ''} ${exiting ? 'is-exiting' : ''} ${className}`.trim()}
       role="status"
       aria-live="polite"
-      aria-label={message || 'Loading TFN Academy'}
+      aria-label={message || `Loading ${brandName}`}
     >
       <div className="tfn-preloader-glow" aria-hidden="true" />
       <div className="tfn-preloader-inner">
         <div className="tfn-preloader-badge" aria-hidden="true">
           <span className="tfn-preloader-ring" />
-          <span className="tfn-preloader-mark">TFN</span>
+          {logoUrl ? (
+            <img
+              src={logoUrl}
+              alt=""
+              style={{ width: 44, height: 44, objectFit: 'contain', borderRadius: 10, zIndex: 2 }}
+            />
+          ) : (
+            <span className="tfn-preloader-mark">{brandMark}</span>
+          )}
         </div>
 
         <div className="tfn-preloader-wordmark">
-          <span className="tfn-preloader-title">TFN Academy</span>
+          <span className="tfn-preloader-title">{brandName}</span>
           {message ? <span className="tfn-preloader-sub">{message}</span> : null}
         </div>
 
@@ -143,52 +177,50 @@ export interface AppPreloaderProps {
  * fonts settle, and the page prepares to render.
  */
 export function AppPreloader({
-  minDurationMs = 550,
+  minDurationMs = 380,
   message = 'Learn. Build. Certify.',
 }: AppPreloaderProps) {
+  const { siteName, siteMark, logoUrl, isSettingsReady } = useSite();
   const [exiting, setExiting] = useState(false);
   const [mounted, setMounted] = useState(true);
 
   useEffect(() => {
-    let exitTimer: ReturnType<typeof setTimeout> | undefined;
-    let unmountTimer: ReturnType<typeof setTimeout> | undefined;
-    const startTime = performance.now();
-
-    const triggerExit = () => {
-      const elapsed = performance.now() - startTime;
-      const remaining = Math.max(0, minDurationMs - elapsed);
-
-      exitTimer = setTimeout(() => {
+    if (!isSettingsReady) {
+      // Safety cap so an unresponsive network never traps the screen indefinitely
+      const safetyTimer = setTimeout(() => {
         setExiting(true);
-        unmountTimer = setTimeout(() => {
-          setMounted(false);
-        }, 400);
-      }, remaining);
-    };
-
-    if (document.readyState === 'complete') {
-      triggerExit();
-    } else {
-      window.addEventListener('load', triggerExit, { once: true });
-      // Safety cap so a slow third-party resource never traps the preloader
-      const maxCapTimer = setTimeout(triggerExit, 1800);
-      return () => {
-        window.removeEventListener('load', triggerExit);
-        clearTimeout(maxCapTimer);
-        if (exitTimer) clearTimeout(exitTimer);
-        if (unmountTimer) clearTimeout(unmountTimer);
-      };
+        setTimeout(() => setMounted(false), 400);
+      }, 2800);
+      return () => clearTimeout(safetyTimer);
     }
 
+    const exitTimer = setTimeout(() => {
+      setExiting(true);
+    }, minDurationMs);
+
+    const unmountTimer = setTimeout(() => {
+      setMounted(false);
+    }, minDurationMs + 400);
+
     return () => {
-      if (exitTimer) clearTimeout(exitTimer);
-      if (unmountTimer) clearTimeout(unmountTimer);
+      clearTimeout(exitTimer);
+      clearTimeout(unmountTimer);
     };
-  }, [minDurationMs]);
+  }, [isSettingsReady, minDurationMs]);
 
   if (!mounted) return null;
 
-  return <PagePreloader fullScreen exiting={exiting} message={message} />;
+  return (
+    <PagePreloader
+      fullScreen
+      exiting={exiting}
+      message={message}
+      brandName={siteName}
+      brandMark={siteMark}
+      logoUrl={logoUrl}
+      brandReady={isSettingsReady}
+    />
+  );
 }
 
 export interface GlobalLoadingProps {
@@ -205,7 +237,18 @@ export function GlobalLoading({
   message = 'Preparing your experience...',
   className = '',
 }: GlobalLoadingProps) {
-  return <PagePreloader fullScreen={fullScreen} message={message} className={className} />;
+  const { siteName, siteMark, logoUrl, isSettingsReady } = useSite();
+  return (
+    <PagePreloader
+      fullScreen={fullScreen}
+      message={message}
+      className={className}
+      brandName={siteName}
+      brandMark={siteMark}
+      logoUrl={logoUrl}
+      brandReady={isSettingsReady}
+    />
+  );
 }
 
 export interface SkeletonProps {
@@ -313,6 +356,88 @@ export function BlogCardSkeleton() {
         <Skeleton width="90%" height="20px" radius="6px" />
         <Skeleton width="100%" height="14px" radius="4px" />
       </div>
+    </div>
+  );
+}
+
+/**
+ * Skeleton placeholder for FAQ accordion rows
+ */
+export function FaqSkeleton({ rows = 5 }: { rows?: number }) {
+  return (
+    <div className="faq" aria-hidden="true">
+      {Array.from({ length: rows }).map((_, idx) => (
+        <div
+          key={idx}
+          className="qa"
+          style={{ padding: '18px 20px', display: 'flex', justifyContent: 'space-between', gap: 16 }}
+        >
+          <Skeleton width={idx % 2 === 0 ? '72%' : '58%'} height="18px" radius="6px" />
+          <Skeleton width="20px" height="20px" radius="6px" />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * Skeleton placeholder for Student Testimonial cards
+ */
+export function StoryCardSkeleton() {
+  return (
+    <div
+      className="story"
+      style={{ pointerEvents: 'none', display: 'grid', gap: 14, minWidth: 300 }}
+      aria-hidden="true"
+    >
+      <Skeleton width="28px" height="28px" radius="8px" />
+      <SkeletonText lines={3} lastLineWidth="65%" />
+      <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginTop: 4 }}>
+        <Skeleton width="44px" height="44px" radius="50%" />
+        <div style={{ display: 'grid', gap: 6, flex: 1 }}>
+          <Skeleton width="55%" height="15px" radius="4px" />
+          <Skeleton width="75%" height="12px" radius="4px" />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export interface SectionErrorProps {
+  title?: string;
+  message?: string;
+  onRetry?: () => void;
+  compact?: boolean;
+}
+
+/**
+ * Clean, honest error state for API-driven sections when offline or an endpoint fails.
+ */
+export function SectionError({
+  title = 'Unable to load content',
+  message = 'Please check your internet connection and try again.',
+  onRetry,
+  compact = false,
+}: SectionErrorProps) {
+  return (
+    <div
+      className="empty"
+      role="alert"
+      style={
+        compact
+          ? { padding: '24px 20px', margin: 0 }
+          : undefined
+      }
+    >
+      <h3>{title}</h3>
+      <p>{message}</p>
+      {onRetry ? (
+        <p style={{ marginTop: 16 }}>
+          <button type="button" className="btn btn-line btn-sm" onClick={onRetry}>
+            Try again
+          </button>
+        </p>
+      ) : null}
     </div>
   );
 }

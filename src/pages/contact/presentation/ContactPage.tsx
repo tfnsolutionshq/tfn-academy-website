@@ -3,24 +3,12 @@ import { Link } from 'react-router-dom';
 import { ApiError } from '@/core/api';
 import type { ApiContactResponse } from '@/core/api';
 import { useSubmitContactMutation } from '@/hooks/queries';
-import { EMAIL_REGEX, HUB_ADDRESS } from '@/shared/constants/academyData';
+import { EMAIL_REGEX } from '@/shared/constants/academyData';
 import { Icon } from '@/shared/components/ui/Icon';
 import { CustomDropdown } from '@/shared/components/ui/Illustrations';
 import { Spinner } from '@/shared/components/ui/Loading';
 import { useSite } from '@/shared/context/SiteContext';
 import { useToast } from '@/shared/context/ToastContext';
-
-const TOPICS = [
-  'Choosing a programme',
-  'Corporate training',
-  'Scholarships',
-  'Requirements and setup',
-  'Fees and payment',
-  'Kids & Teens programmes',
-  'Hiring talent',
-  'Partnerships',
-  'Something else',
-];
 
 interface ContactFormState {
   name: string;
@@ -54,8 +42,28 @@ function scrollToFirstError() {
 
 export default function ContactPage() {
   const { showToast } = useToast();
-  const { contactPreset } = useSite();
+  const {
+    contactPreset,
+    siteName,
+    contactEmail,
+    contactPhone,
+    contactPhoneDisplay,
+    hubAddress,
+    features,
+  } = useSite();
   const submitMutation = useSubmitContactMutation();
+
+  const topics = [
+    'Choosing a programme',
+    ...(features.corporate ? ['Corporate training'] : []),
+    'Scholarships',
+    'Requirements and setup',
+    'Fees and payment',
+    ...(features.kids ? ['Kids & Teens programmes'] : []),
+    ...(features.talent ? ['Hiring talent'] : []),
+    'Partnerships',
+    'Something else',
+  ];
 
   const [form, setForm] = useState<ContactFormState>(INITIAL_CONTACT);
   const [err, setErr] = useState<Record<string, string>>({});
@@ -199,7 +207,7 @@ export default function ContactPage() {
               <div>
                 <b>Email</b>
                 <p>
-                  <a href="mailto:info@tfnacademy.ng">info@tfnacademy.ng</a>
+                  <a href={`mailto:${contactEmail}`}>{contactEmail}</a>
                 </p>
               </div>
             </div>
@@ -208,7 +216,7 @@ export default function ContactPage() {
               <div>
                 <b>Phone and WhatsApp</b>
                 <p>
-                  <a href="tel:+2347120033922">+234 712 003 3922</a>
+                  <a href={`tel:${contactPhone}`}>{contactPhoneDisplay}</a>
                 </p>
               </div>
             </div>
@@ -217,7 +225,7 @@ export default function ContactPage() {
               <div>
                 <b>Location</b>
                 <p>
-                  {HUB_ADDRESS}
+                  {hubAddress}
                   <br />
                   <span className="muted">Virtual: coming soon</span>
                 </p>
@@ -383,7 +391,7 @@ export default function ContactPage() {
                         id="contact.topic"
                         value={form.topic}
                         onChange={(v) => updateField('topic', v)}
-                        options={TOPICS.map((t) => ({ v: t, l: t }))}
+                        options={topics.map((t) => ({ v: t, l: t }))}
                         placeholder="Choose a topic"
                       />
                       {err.topic ? (
@@ -421,7 +429,7 @@ export default function ContactPage() {
                       disabled={submitMutation.isPending}
                     />
                     <span>
-                      I agree to TFN Academy contacting me by email or phone regarding this
+                      I agree to {siteName} contacting me by email or phone regarding this
                       enquiry.
                     </span>
                   </label>

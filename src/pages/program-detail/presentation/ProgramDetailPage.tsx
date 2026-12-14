@@ -1,15 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link, Navigate, useNavigate, useParams } from 'react-router-dom';
-import { TRACKS, findCategory, findTrack } from '@/shared/constants/academyData';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import { ApiError } from '@/core/api';
 import { Icon } from '@/shared/components/ui/Icon';
-import {
-  CertChip,
-  OdTag,
-  Photo,
-  ProgrammeCard,
-  downloadSyllabus,
-} from '@/shared/components/ui/Illustrations';
-import { GlobalLoading, Spinner } from '@/shared/components/ui/Loading';
+import { CertChip, Photo, ProgrammeCard } from '@/shared/components/ui/Illustrations';
+import { GlobalLoading, SectionError, Spinner } from '@/shared/components/ui/Loading';
 import { useSite } from '@/shared/context/SiteContext';
 import { useToast } from '@/shared/context/ToastContext';
 import {
@@ -34,20 +28,31 @@ export default function ProgramDetailPage() {
   const { slug } = useParams<{ slug: string }>();
   const navigate = useNavigate();
   const { showToast } = useToast();
-  const { startApplyProg, setHireNiche } = useSite();
+  const { startApplyProg, setHireNiche, siteName, features } = useSite();
 
   const [levelIdx, setLevelIdx] = useState(0);
   const [activeSec, setActiveSec] = useState('ov');
   const [openMods, setOpenMods] = useState<Record<number, boolean>>({});
   const [isDownloadingPdf, setIsDownloadingPdf] = useState(false);
 
-  const { data: apiDetail, isLoading: isDetailLoading } = useProgrammeDetailQuery(slug);
+  const {
+    data: apiDetail,
+    isLoading: isDetailLoading,
+    isError: isDetailError,
+    error: detailError,
+    refetch: refetchDetail,
+  } = useProgrammeDetailQuery(slug);
 
-  const staticTrack = slug ? findTrack(slug) : undefined;
   const t = useMemo(() => {
-    if (apiDetail) return mapApiDetailToTrack(apiDetail);
-    return staticTrack;
-  }, [apiDetail, staticTrack]);
+    if (!apiDetail) return undefined;
+    return mapApiDetailToTrack(apiDetail);
+  }, [apiDetail]);
+
+  useEffect(() => {
+    if (t?.short) {
+      document.title = `${t.short} | ${siteName}`;
+    }
+  }, [t?.short, siteName]);
 
   const { data: relatedApi } = useProgrammesQuery(
     { category: t?.cat, per_page: 6 },
@@ -81,14 +86,36 @@ export default function ProgramDetailPage() {
     return <GlobalLoading message="Loading programme curriculum..." />;
   }
 
-  if (!t) {
-    return <Navigate to="/programmes" replace />;
+  if (isDetailError || !t) {
+    const isNotFound = detailError instanceof ApiError && detailError.status === 404;
+    return (
+      <section className="sec">
+        <div className="wrap" style={{ maxWidth: 680 }}>
+          {isNotFound ? (
+            <div className="empty">
+              <h3>Programme not found</h3>
+              <p>This programme may have moved or is no longer available.</p>
+              <p style={{ marginTop: 18 }}>
+                <Link className="btn btn-brand btn-sm" to="/programmes">
+                  Browse all programmes
+                </Link>
+              </p>
+            </div>
+          ) : (
+            <SectionError
+              title="Couldn’t load programme details"
+              message="Please check your internet connection and try again."
+              onRetry={() => void refetchDetail()}
+            />
+          )}
+        </div>
+      </section>
+    );
   }
 
   const L = t.levels[levelIdx] || t.levels[0];
-  const idx = Math.max(0, TRACKS.findIndex((x) => x.slug === t.slug));
   const f = t.fq;
-  const catName = apiDetail?.category_details?.name || findCategory(t.cat)?.name;
+  const catName = apiDetail?.category_details?.name || t.cat;
   const stages =
     t.levels.length === 2 ? 'Beginner and Advanced stages' : 'One complete course';
 
@@ -106,7 +133,7 @@ export default function ProgramDetailPage() {
           .filter((x) => x.slug !== t.slug)
           .slice(0, 3)
           .map(mapApiSummaryToTrack)
-      : TRACKS.filter((x) => x.cat === t.cat && x.slug !== t.slug).slice(0, 3);
+      : [];
 
   const handleDownloadSyllabus = async () => {
     if (isDownloadingPdf) return;
@@ -115,8 +142,7 @@ export default function ProgramDetailPage() {
       await programmeService.downloadSyllabusPdf(t.slug);
       showToast(`${t.short} syllabus PDF downloaded`);
     } catch {
-      // Fallback to local HTML syllabus generator if PDF endpoint is unreachable
-      downloadSyllabus(t.slug, showToast);
+      showToast('Could not download syllabus PDF right now. Please try again.');
     } finally {
       setIsDownloadingPdf(false);
     }
@@ -185,7 +211,7 @@ export default function ProgramDetailPage() {
                 </button>
               </div>
             </div>
-            <Photo slot={`prog-${t.slug}`} idx={idx} className="arch" />
+            <Photo slot={`prog-${t.slug}`} idx={0} className="arch" />
           </div>
         </div>
       </section>
@@ -287,9 +313,6 @@ export default function ProgramDetailPage() {
                   technical content.
                 </span>
               </div>
-              <div className="review-only">
-                <OdTag id="OD-03" />
-              </div>
             </div>
 
             <div className="pd-sec" id="pd-proj">
@@ -345,15 +368,17 @@ export default function ProgramDetailPage() {
                   <p>{part('Further learning')}</p>
                 </div>
               </div>
-              <p style={{ marginTop: 22 }}>
-                <Link
-                  className="tlink"
-                  to="/hire-talents"
-                  onClick={() => setHireNiche(t.slug)}
-                >
-                  See graduates in this field <Icon name="arrow-right" />
-                </Link>
-              </p>
+              {features.talent ? (
+                <p style={{ marginTop: 22 }}>
+                  <Link
+                    className="tlink"
+                    to="/hire-talents"
+                    onClick={() => setHireNiche(t.slug)}
+                  >
+                    See graduates in this field <Icon name="arrow-right" />
+                  </Link>
+                </p>
+              ) : null}
             </div>
 
             <div className="pd-sec" id="pd-req">
@@ -443,9 +468,6 @@ export default function ProgramDetailPage() {
                 </span>
               </li>
             </ul>
-            <div className="review-only">
-              <OdTag id="OD-04" />
-            </div>
             <Link
               className="btn btn-brand"
               to="/apply"
@@ -470,16 +492,18 @@ export default function ProgramDetailPage() {
         </div>
       </section>
 
-      <section className="sec-sm on-mist" style={{ marginTop: 32 }}>
-        <div className="wrap">
-          <h2 style={{ fontSize: '1.9rem', marginBottom: 28 }}>More in {catName}</h2>
-          <div className="pgrid">
-            {related.map((r) => (
-              <ProgrammeCard key={r.slug} track={r} />
-            ))}
+      {related.length > 0 ? (
+        <section className="sec-sm on-mist" style={{ marginTop: 32 }}>
+          <div className="wrap">
+            <h2 style={{ fontSize: '1.9rem', marginBottom: 28 }}>More in {catName}</h2>
+            <div className="pgrid">
+              {related.map((r) => (
+                <ProgrammeCard key={r.slug} track={r} />
+              ))}
+            </div>
           </div>
-        </div>
-      </section>
+        </section>
+      ) : null}
     </>
   );
 }

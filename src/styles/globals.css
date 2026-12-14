@@ -78,6 +78,7 @@ p{margin:0}
 .topbar{position:sticky;top:0;z-index:50;background:color-mix(in srgb,var(--paper) 90%,transparent);backdrop-filter:saturate(1.4) blur(14px);-webkit-backdrop-filter:saturate(1.4) blur(14px);border-bottom:1px solid var(--line)}
 .nav{display:flex;align-items:center;gap:8px;height:76px}
 .brand{display:flex;align-items:center;gap:11px;text-decoration:none;color:var(--ink);font-family:var(--display);font-weight:800;font-size:1.25rem;letter-spacing:-.04em;line-height:1;margin-right:14px;flex:none}
+.brand-logo{height:38px;width:auto;max-width:140px;object-fit:contain;border-radius:8px;display:block;flex:none}
 .mark{width:40px;height:40px;border-radius:12px;background:var(--g-brand);display:grid;place-items:center;color:#fff;font-family:var(--display);font-weight:800;font-size:.95rem;letter-spacing:-.05em;position:relative;overflow:hidden;transition:transform .25s}
 .mark::after{content:"";position:absolute;right:-8px;bottom:-8px;width:20px;height:20px;border-radius:50%;background:var(--g-accent)}
 .brand:hover .mark{transform:rotate(-8deg) scale(1.05)}
@@ -148,8 +149,7 @@ body:not(.review) .od,body:not(.review) .review-only{display:none!important}
 /* ---------- photos ---------- */
 .photo{position:relative;overflow:hidden;background:var(--brand-soft);isolation:isolate}
 .photo svg,.photo img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block}
-.photo .rp{display:none;position:absolute;left:10px;bottom:10px;z-index:3;align-items:center;gap:6px;height:34px;padding:0 12px;border-radius:999px;border:0;background:rgba(11,18,48,.85);color:#fff;font-size:.78rem;font-weight:700}
-body.review .photo:hover .rp,body.review .photo:focus-within .rp{display:inline-flex}
+.photo .rp{display:none!important}
 .arch{border-radius:999px 999px 28px 28px}
 .round{border-radius:50%}
 .round svg{transform:scale(1.4);transform-origin:50% 40%}
@@ -837,8 +837,7 @@ input[type=date].inp,input[type=time].inp{font-family:var(--body)}
 footer{margin-top:0}
 .sec-end{padding-bottom:104px}
 .bcover > img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
-.bcover .rp{display:none;position:absolute;left:10px;bottom:10px;z-index:3;align-items:center;gap:6px;height:34px;padding:0 12px;border-radius:999px;border:0;background:rgba(11,18,48,.85);color:#fff;font-size:.78rem;font-weight:700}
-body.review .bcover:hover .rp,body.review .bcover:focus-within .rp{display:inline-flex}
+.bcover .rp{display:none!important}
 .tcardx{cursor:pointer}
 .tcardx:focus-visible{outline:3px solid var(--accent);outline-offset:3px}
 .tcardx .go{margin-top:auto;padding-top:12px;font-weight:700;display:inline-flex;gap:8px;align-items:center}

@@ -1,23 +1,35 @@
+import { useMemo } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { HUB_ADDRESS, TRACKS, findTrack } from '@/shared/constants/academyData';
 import { useSite } from '@/shared/context/SiteContext';
-
-const FOOTER_PROG_SLUGS = [
-  'fullstack',
-  'mobile',
-  'cloud',
-  'cyber',
-  'data',
-  'marketing',
-  'graphics',
-  'business',
-];
+import { useProgrammesQuery } from '@/hooks/queries';
 
 export function Footer({ mcta }: { mcta: boolean }) {
   const { pathname } = useLocation();
-  const { startApplyNew, startApplyProg } = useSite();
-  const isProgDetail = pathname.startsWith('/programmes/') && pathname.length > '/programmes/'.length;
+  const {
+    startApplyNew,
+    startApplyProg,
+    siteName,
+    siteMark,
+    logoUrl,
+    features,
+    contactEmail,
+    contactPhone,
+    contactPhoneDisplay,
+    hubAddress,
+  } = useSite();
+  const isProgDetail =
+    pathname.startsWith('/programmes/') && pathname.length > '/programmes/'.length;
   const progSlug = isProgDetail ? pathname.slice('/programmes/'.length) : '';
+
+  const { data: apiProgrammesPage } = useProgrammesQuery({ per_page: 100 });
+
+  const footerProgs = useMemo(() => {
+    const all = apiProgrammesPage?.data || [];
+    const featured = all.filter((p) => p.is_featured);
+    return (featured.length >= 4 ? featured : all).slice(0, 8);
+  }, [apiProgrammesPage?.data]);
+
+  const totalCount = apiProgrammesPage?.meta?.total ?? apiProgrammesPage?.data?.length ?? 0;
 
   return (
     <>
@@ -26,7 +38,12 @@ export function Footer({ mcta }: { mcta: boolean }) {
           <div className="foot">
             <div>
               <Link className="brand" to="/">
-                <span className="mark">TFN</span>TFN Academy
+                {logoUrl ? (
+                  <img src={logoUrl} alt={siteName} className="brand-logo" />
+                ) : (
+                  <span className="mark">{siteMark}</span>
+                )}
+                {siteName}
               </Link>
               <p className="small" style={{ marginTop: 18, maxWidth: '34ch' }}>
                 Practical tech, creative and business training for young Nigerians. A subsidiary of
@@ -40,18 +57,14 @@ export function Footer({ mcta }: { mcta: boolean }) {
             <div>
               <h4>Programmes</h4>
               <ul>
-                {FOOTER_PROG_SLUGS.map((s) => {
-                  const t = findTrack(s);
-                  if (!t) return null;
-                  return (
-                    <li key={s}>
-                      <Link to={`/programmes/${s}`}>{t.short}</Link>
-                    </li>
-                  );
-                })}
+                {footerProgs.map((p) => (
+                  <li key={p.slug}>
+                    <Link to={`/programmes/${p.slug}`}>{p.short_name}</Link>
+                  </li>
+                ))}
                 <li>
                   <Link to="/programmes">
-                    <b>All {TRACKS.length} programmes</b>
+                    <b>All{totalCount ? ` ${totalCount}` : ''} programmes</b>
                   </Link>
                 </li>
               </ul>
@@ -66,30 +79,40 @@ export function Footer({ mcta }: { mcta: boolean }) {
                 <li>
                   <Link to="/admissions">Admission</Link>
                 </li>
-                <li>
-                  <Link to="/kids">Kids & Teens</Link>
-                </li>
+                {features.kids ? (
+                  <li>
+                    <Link to="/kids">Kids & Teens</Link>
+                  </li>
+                ) : null}
                 <li>
                   <Link to="/scholarship">Scholarship</Link>
                 </li>
-                <li>
-                  <Link to="/corporate-training">Corporate Training</Link>
-                </li>
-                <li>
-                  <Link to="/careers">Careers</Link>
-                </li>
+                {features.corporate ? (
+                  <li>
+                    <Link to="/corporate-training">Corporate Training</Link>
+                  </li>
+                ) : null}
+                {features.careers ? (
+                  <li>
+                    <Link to="/careers">Careers</Link>
+                  </li>
+                ) : null}
                 <li>
                   <Link to="/blog">Our Blog</Link>
                 </li>
                 <li>
                   <Link to="/verify">Verify certificate</Link>
                 </li>
-                <li>
-                  <Link to="/hire-talents">Hire Talents</Link>
-                </li>
-                <li>
-                  <Link to="/hub">TFN Hub</Link>
-                </li>
+                {features.talent ? (
+                  <li>
+                    <Link to="/hire-talents">Hire Talents</Link>
+                  </li>
+                ) : null}
+                {features.hub ? (
+                  <li>
+                    <Link to="/hub">TFN Hub</Link>
+                  </li>
+                ) : null}
                 <li>
                   <Link to="/apply" onClick={startApplyNew}>
                     Apply now
@@ -102,12 +125,12 @@ export function Footer({ mcta }: { mcta: boolean }) {
               <h4>Get in touch</h4>
               <ul>
                 <li>
-                  <a href="mailto:info@tfnacademy.ng">info@tfnacademy.ng</a>
+                  <a href={`mailto:${contactEmail}`}>{contactEmail}</a>
                 </li>
                 <li>
-                  <a href="tel:+2347120033922">+234 712 003 3922</a>
+                  <a href={`tel:${contactPhone}`}>{contactPhoneDisplay}</a>
                 </li>
-                <li>{HUB_ADDRESS}</li>
+                <li>{hubAddress}</li>
                 <li className="small" style={{ color: '#A9B4D6' }}>
                   Virtual: coming soon
                 </li>
@@ -120,7 +143,7 @@ export function Footer({ mcta }: { mcta: boolean }) {
 
           <div className="legal">
             <span>© TurboFlux Network Solutions Ltd. All rights reserved.</span>
-            <span>Design prototype for stakeholder review. A subsidiary of TFN Solutions.</span>
+            <span>A subsidiary of TFN Solutions.</span>
           </div>
         </div>
       </footer>

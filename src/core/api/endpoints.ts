@@ -6,6 +6,9 @@ export const ENDPOINTS = {
   home: {
     aggregate: '/home',
   },
+  settings: {
+    public: '/settings/public',
+  },
   faqs: {
     list: '/faqs',
   },
@@ -55,6 +58,9 @@ export const ENDPOINTS = {
   certificates: {
     verify: (certificateNumber: string) =>
       `/certificates/verify/${encodeURIComponent(certificateNumber)}`,
+  },
+  certifications: {
+    list: '/certifications',
   },
   hub: {
     overview: '/hub',

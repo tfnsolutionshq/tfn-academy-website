@@ -1,4 +1,5 @@
 export * from './useHomeQuery';
+export * from './useSettingsQuery';
 export * from './useFaqsQuery';
 export * from './useProgrammesQuery';
 export * from './useScholarshipsQuery';
@@ -11,4 +12,5 @@ export * from './useBlogQuery';
 export * from './useCareerQuery';
 export * from './useHubQuery';
 export * from './useCertificateQuery';
+export * from './useCertificationsQuery';
 export * from './useContactQuery';

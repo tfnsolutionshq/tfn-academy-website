@@ -10,8 +10,13 @@ import type {
   ApiError,
   PaginatedResponse,
 } from '@/core/api';
-import { BLOG } from '@/shared/constants/academyData';
 import type { BlogBlock, BlogPost } from '@/shared/types/academy';
+
+function coverVariant(slug: string): number {
+  let sum = 0;
+  for (let i = 0; i < slug.length; i++) sum += slug.charCodeAt(i);
+  return (sum % 4) + 1;
+}
 
 function mapBodyBlock(block: ApiBlogBodyBlock): BlogBlock {
   if (block.type === 'heading') return ['h', block.text || ''];
@@ -20,32 +25,30 @@ function mapBodyBlock(block: ApiBlogBodyBlock): BlogBlock {
 }
 
 export function mapApiBlogSummaryToPost(p: ApiBlogPostSummary): BlogPost {
-  const existing = BLOG.find((b) => b.slug === p.slug);
   return {
     slug: p.slug,
     t: p.title,
-    cat: p.category?.name || existing?.cat || 'General',
-    read: p.read_time_label || (p.read_time ? `${p.read_time} min read` : existing?.read || ''),
-    ic: p.cover_icon || existing?.ic || 'compass',
-    v: existing?.v ?? 1,
-    ex: p.excerpt || existing?.ex || '',
-    body: existing?.body || [],
+    cat: p.category?.name || 'General',
+    read: p.read_time_label || (p.read_time ? `${p.read_time} min read` : ''),
+    ic: p.cover_icon || 'compass',
+    v: coverVariant(p.slug),
+    ex: p.excerpt || '',
+    body: [],
     coverUrl: p.cover_url,
     authorName: p.author_name,
   };
 }
 
 export function mapApiBlogDetailToPost(d: ApiBlogPostDetail): BlogPost {
-  const existing = BLOG.find((b) => b.slug === d.slug);
   return {
     slug: d.slug,
     t: d.title,
-    cat: d.category?.name || existing?.cat || 'General',
-    read: d.read_time_label || (d.read_time ? `${d.read_time} min read` : existing?.read || ''),
-    ic: d.cover_icon || existing?.ic || 'compass',
-    v: existing?.v ?? 1,
-    ex: d.excerpt || existing?.ex || '',
-    body: d.body && d.body.length > 0 ? d.body.map(mapBodyBlock) : existing?.body || [],
+    cat: d.category?.name || 'General',
+    read: d.read_time_label || (d.read_time ? `${d.read_time} min read` : ''),
+    ic: d.cover_icon || 'compass',
+    v: coverVariant(d.slug),
+    ex: d.excerpt || '',
+    body: d.body && d.body.length > 0 ? d.body.map(mapBodyBlock) : [],
     coverUrl: d.cover_url,
     authorName: d.author_name,
   };

@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom';
 import { Icon } from '@/shared/components/ui/Icon';
 import { CtaBand, Photo, Scene } from '@/shared/components/ui/Illustrations';
+import { useSite } from '@/shared/context/SiteContext';
 
 const FIVE_QUESTIONS: Array<[title: string, desc: string]> = [
   [
@@ -14,6 +15,7 @@ const FIVE_QUESTIONS: Array<[title: string, desc: string]> = [
 ];
 
 export default function AboutPage() {
+  const { siteName, features } = useSite();
   return (
     <>
       <section className="phead">
@@ -26,7 +28,7 @@ export default function AboutPage() {
             </div>
             <h1 style={{ maxWidth: '14ch' }}>Skills that travel anywhere.</h1>
             <p className="lede">
-              TFN Academy is the training arm of TFN Solutions. We prepare young Nigerians for work
+              {siteName} is the training arm of TFN Solutions. We prepare young Nigerians for work
               that does not depend on where they live: remote roles, global freelance work and
               companies they start themselves.
             </p>
@@ -90,7 +92,7 @@ export default function AboutPage() {
           <div>
             <h2 style={{ marginBottom: 18 }}>A subsidiary of TFN Solutions</h2>
             <p className="lede">
-              TFN Academy is backed by TFN Solutions, so our training stays close to the technology
+              {siteName} is backed by TFN Solutions, so our training stays close to the technology
               and business skills real organisations use. We are based in Awka, Anambra State, with
               online learning coming soon.
             </p>
@@ -104,24 +106,26 @@ export default function AboutPage() {
         </div>
       </section>
 
-      <section className="sec on-mist">
-        <div className="wrap split">
-          <Scene slot="about-hub" v={1} className="rsq" />
-          <div>
-            <h2 style={{ marginBottom: 18 }}>TFN Hub: a space to work without interruption</h2>
-            <p className="lede">
-              Beyond training, we run a co-working hub in Awka with reliable power and fast
-              internet, open to techies, freelancers, founders and teams. Book a desk, a training
-              room or a private meeting room.
-            </p>
-            <p style={{ marginTop: 28 }}>
-              <Link className="btn btn-brand" to="/hub">
-                Explore the Hub <Icon name="arrow-right" className="arr" />
-              </Link>
-            </p>
+      {features.hub ? (
+        <section className="sec on-mist">
+          <div className="wrap split">
+            <Scene slot="about-hub" v={1} className="rsq" />
+            <div>
+              <h2 style={{ marginBottom: 18 }}>TFN Hub: a space to work without interruption</h2>
+              <p className="lede">
+                Beyond training, we run a co-working hub in Awka with reliable power and fast
+                internet, open to techies, freelancers, founders and teams. Book a desk, a training
+                room or a private meeting room.
+              </p>
+              <p style={{ marginTop: 28 }}>
+                <Link className="btn btn-brand" to="/hub">
+                  Explore the Hub <Icon name="arrow-right" className="arr" />
+                </Link>
+              </p>
+            </div>
           </div>
-        </div>
-      </section>
+        </section>
+      ) : null}
 
       <section className="sec-sm">
         <div className="wrap">
