@@ -45,6 +45,15 @@ function deriveMark(name: string): string {
   return initials.slice(0, 3) || 'TFN';
 }
 
+function buildDynamicFaviconDataUri(mark: string, primaryHex: string, secondaryHex: string): string {
+  const pc = /^#[0-9a-f]{6}$/i.test(primaryHex) ? primaryHex : '#1F4FE0';
+  const sc = /^#[0-9a-f]{6}$/i.test(secondaryHex) ? secondaryHex : '#FF7A1A';
+  const safeMark = (mark || 'TFN').replace(/[<>&"']/g, '');
+  const fontSize = safeMark.length > 3 ? 17 : 21;
+  const svg = `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><defs><clipPath id='c'><rect width='64' height='64' rx='16'/></clipPath></defs><g clip-path='url(#c)'><rect width='64' height='64' fill='${pc}'/><circle cx='56' cy='56' r='18' fill='${sc}'/></g><text x='32' y='39' text-anchor='middle' fill='#ffffff' font-family='system-ui,sans-serif' font-weight='800' font-size='${fontSize}'>${safeMark}</text></svg>`;
+  return `data:image/svg+xml,${encodeURIComponent(svg)}`;
+}
+
 export interface ApplyPreset {
   type?: 'paid' | 'scholarship';
   schol?: string;
@@ -135,7 +144,7 @@ export function SiteProvider({ children }: { children: ReactNode }) {
     isError: isSettingsError,
   } = usePublicSettingsQuery();
   const publicSettings = publicSettingsData ?? null;
-  const isSettingsReady = isSettingsLoaded || isSettingsError;
+  const isSettingsReady = Boolean(publicSettings) || isSettingsLoaded || isSettingsError;
 
   const [review, setReview] = useState(false);
   const [panel, setPanel] = useState<'review' | 'profile' | null>(null);
@@ -196,13 +205,22 @@ export function SiteProvider({ children }: { children: ReactNode }) {
   }, [applyColor, publicSettings?.branding?.primary_color, publicSettings?.branding?.secondary_color]);
 
   useLayoutEffect(() => {
-    const logo = publicSettings?.branding?.logo_url;
-    if (!logo) return;
+    if (!publicSettings) return;
     const link = document.querySelector<HTMLLinkElement>("link[rel*='icon']");
-    if (link) {
+    if (!link) return;
+    const logo = publicSettings.branding?.logo_url;
+    if (logo) {
       link.href = logo;
+    } else {
+      const rawName = (publicSettings.profile?.name || 'TFN Academy').replace(/\s+/g, ' ').trim();
+      const mk = deriveMark(rawName);
+      link.href = buildDynamicFaviconDataUri(
+        mk,
+        publicSettings.branding?.primary_color || '#1F4FE0',
+        publicSettings.branding?.secondary_color || '#FF7A1A',
+      );
     }
-  }, [publicSettings?.branding?.logo_url]);
+  }, [publicSettings]);
 
   useEffect(() => {
     document.body.classList.toggle('review', review);

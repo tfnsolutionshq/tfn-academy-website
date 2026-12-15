@@ -62,6 +62,10 @@ export const ENDPOINTS = {
   certifications: {
     list: '/certifications',
   },
+  videos: {
+    list: '/videos',
+    detail: (id: string) => `/videos/${encodeURIComponent(id)}`,
+  },
   hub: {
     overview: '/hub',
     spaces: '/hub/spaces',

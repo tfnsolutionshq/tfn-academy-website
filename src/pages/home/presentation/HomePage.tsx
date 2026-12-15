@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { VIDS } from '@/shared/constants/academyData';
+import { HomeVideoShowcase } from './HomeVideoShowcase';
 import { Icon } from '@/shared/components/ui/Icon';
 import {
   BlogCard,
@@ -74,9 +74,6 @@ export default function HomePage() {
     triggerFinderScroll,
     triggerConsult,
     setVerifyAutoNum,
-    vid,
-    setVid,
-    videos,
     siteName,
     features,
   } = useSite();
@@ -210,9 +207,6 @@ export default function HomePage() {
           );
     return items.map((c) => c.name);
   }, [certTab, certificationsPage?.data]);
-
-  const activeVid = VIDS.find((x) => x.id === vid) || VIDS[0];
-  const activeVidSrc = videos[activeVid.id];
 
   const handleCertTabClick = (id: string, btn: HTMLButtonElement) => {
     setCertTab(id);
@@ -478,47 +472,7 @@ export default function HomePage() {
             <h2>See life at TFN</h2>
             <p>Tour the hub, step inside a training session and hear from our students.</p>
           </div>
-          <div className="vgrid" id="vwrap">
-            <div className="vplayer">
-              {activeVidSrc ? (
-                <video controls playsInline preload="metadata" src={activeVidSrc} />
-              ) : (
-                <>
-                  <Photo slot={`vid-${activeVid.id}`} idx={0} />
-                  <div className="vov">
-                    <div className="vt">
-                      <b>{activeVid.t}</b>
-                      <span>{activeVid.d}</span>
-                    </div>
-                  </div>
-                </>
-              )}
-            </div>
-            <div className="vlist">
-              {VIDS.map((x) => (
-                <button
-                  key={x.id}
-                  type="button"
-                  className={`vitem ${x.id === vid ? 'on' : ''}`.trim()}
-                  onClick={() => setVid(x.id)}
-                >
-                  <span className="vi">
-                    <Icon name={x.ic} />
-                  </span>
-                  <span>
-                    <b>{x.t}</b>
-                    <span className="s">{x.d}</span>
-                  </span>
-                  <Icon name="chevron-right" />
-                </button>
-              ))}
-              {features.hub ? (
-                <Link className="tlink" to="/hub" style={{ alignSelf: 'flex-start', marginTop: 8 }}>
-                  Explore the TFN Hub <Icon name="arrow-right" />
-                </Link>
-              ) : null}
-            </div>
-          </div>
+          <HomeVideoShowcase />
         </div>
       </section>
 

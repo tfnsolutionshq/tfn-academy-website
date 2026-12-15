@@ -14,3 +14,4 @@ export * from './useHubQuery';
 export * from './useCertificateQuery';
 export * from './useCertificationsQuery';
 export * from './useContactQuery';
+export * from './useVideosQuery';

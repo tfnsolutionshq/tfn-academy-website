@@ -17,3 +17,4 @@ export * from './hub.types';
 export * from './certificate.types';
 export * from './certification.types';
 export * from './contact.types';
+export * from './video.types';

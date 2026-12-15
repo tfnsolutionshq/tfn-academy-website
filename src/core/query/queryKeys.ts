@@ -78,4 +78,10 @@ export const queryKeys = {
     list: (params?: Record<string, unknown>) =>
       [...queryKeys.certifications.all, 'list', params ?? {}] as const,
   },
+  videos: {
+    all: ['videos'] as const,
+    list: (params?: Record<string, unknown>) =>
+      [...queryKeys.videos.all, 'list', params ?? {}] as const,
+    detail: (id: string) => [...queryKeys.videos.all, 'detail', id] as const,
+  },
 } as const;

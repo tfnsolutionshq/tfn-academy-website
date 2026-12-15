@@ -111,12 +111,12 @@ export function PagePreloader({
   exiting = false,
   message = 'Learn. Build. Certify.',
   className = '',
-  brandName = 'TFN Academy',
-  brandMark = 'TFN',
+  brandName = '',
+  brandMark = '',
   logoUrl = null,
   brandReady = true,
 }: PagePreloaderProps) {
-  if (!brandReady) {
+  if (!brandReady || (!brandName && !logoUrl)) {
     return (
       <div
         className={`tfn-preloader ${fullScreen ? 'full-screen' : ''} ${exiting ? 'is-exiting' : ''} ${className}`.trim()}
@@ -177,38 +177,53 @@ export interface AppPreloaderProps {
  * fonts settle, and the page prepares to render.
  */
 export function AppPreloader({
-  minDurationMs = 380,
+  minDurationMs = 420,
   message = 'Learn. Build. Certify.',
 }: AppPreloaderProps) {
-  const { siteName, siteMark, logoUrl, isSettingsReady } = useSite();
+  const { siteName, siteMark, logoUrl, publicSettings, isSettingsReady } = useSite();
+  const [hadInitialBrand] = useState(() => Boolean(publicSettings));
   const [exiting, setExiting] = useState(false);
   const [mounted, setMounted] = useState(true);
 
   useEffect(() => {
     if (!isSettingsReady) {
-      // Safety cap so an unresponsive network never traps the screen indefinitely
       const safetyTimer = setTimeout(() => {
         setExiting(true);
-        setTimeout(() => setMounted(false), 400);
-      }, 2800);
+        setTimeout(() => setMounted(false), 380);
+      }, 1800);
       return () => clearTimeout(safetyTimer);
     }
 
+    // If cold cache (first-ever visit), dismiss immediately once settings arrive instead of flashing a second loader
+    const delay = hadInitialBrand ? minDurationMs : 0;
+
     const exitTimer = setTimeout(() => {
       setExiting(true);
-    }, minDurationMs);
+    }, delay);
 
     const unmountTimer = setTimeout(() => {
       setMounted(false);
-    }, minDurationMs + 400);
+    }, delay + 380);
 
     return () => {
       clearTimeout(exitTimer);
       clearTimeout(unmountTimer);
     };
-  }, [isSettingsReady, minDurationMs]);
+  }, [hadInitialBrand, isSettingsReady, minDurationMs]);
 
   if (!mounted) return null;
+
+  // On a cold uncached visit, keep a clean blank backdrop until settings resolve so neither a grey spinner nor old brand flashes
+  if (!publicSettings && !isSettingsReady) {
+    return (
+      <div
+        className={`tfn-preloader full-screen ${exiting ? 'is-exiting' : ''}`.trim()}
+        role="status"
+        aria-live="polite"
+        aria-label="Loading"
+      />
+    );
+  }
 
   return (
     <PagePreloader

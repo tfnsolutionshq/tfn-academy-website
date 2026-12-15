@@ -4,7 +4,7 @@
  * blog posts, career roles, hub spaces/prices, kids, corporate, testimonials, FAQs,
  * and promo codes) come strictly from the backend API.
  */
-import type { BankDetails, StepTuple, VideoTeaser } from '@/shared/types/academy';
+import type { BankDetails, StepTuple } from '@/shared/types/academy';
 
 export const HUB_ADDRESS =
   'Office B31, 4th Floor, Awka Trade Centre Complex, Plot 71 Emeka Anyaoku Boulevard, Aroma Junction, 420110, Awka';
@@ -75,31 +75,6 @@ export const CONSULTATION_BUDGETS: string[] = [
   'To be discussed',
 ];
 export const BUDGETS = CONSULTATION_BUDGETS;
-
-export const HOME_VIDEOS: VideoTeaser[] = [
-  {
-    id: 'hub',
-    t: 'Tour of the TFN Hub',
-    d: 'Walk through the co-working space, training room and meeting rooms.',
-    ic: 'map-pin',
-    scene: 0,
-  },
-  {
-    id: 'train',
-    t: 'Inside our training sessions',
-    d: 'See learners building projects, collaborating and growing.',
-    ic: 'users',
-    scene: 1,
-  },
-  {
-    id: 'stories',
-    t: 'Student highlights',
-    d: 'Testimonials and milestones from our learners.',
-    ic: 'quote',
-    person: 4,
-  },
-];
-export const VIDS = HOME_VIDEOS;
 
 export const SCHOLARSHIP_PERKS: [icon: string, label: string][] = [
   ['award', 'Up to 100% tuition covered'],
