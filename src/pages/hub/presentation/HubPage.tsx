@@ -4,6 +4,7 @@ import { EMAIL_REGEX } from '@/shared/constants/academyData';
 import { Icon } from '@/shared/components/ui/Icon';
 import { CtaBand, CustomDropdown, Scene } from '@/shared/components/ui/Illustrations';
 import { SectionError, Skeleton, Spinner } from '@/shared/components/ui/Loading';
+import { MissingReferenceNotice } from '@/shared/components/ui/SupportNotice';
 import { useSite } from '@/shared/context/SiteContext';
 import { useToast } from '@/shared/context/ToastContext';
 import {
@@ -462,11 +463,7 @@ export default function HubPage() {
         notes: form.notes.trim() || undefined,
         consent: form.consent,
       });
-      setRefCode(
-        res?.reference ||
-          res?.id ||
-          'HUB-' + String(Math.floor(10000 + Math.random() * 90000)),
-      );
+      setRefCode(res?.reference || res?.id || '');
       setSent(true);
       showToast('Reservation request sent');
       setTimeout(() => {
@@ -774,27 +771,31 @@ export default function HubPage() {
                 Thanks, {form.name.split(' ')[0]}. The hub team will confirm availability and next
                 steps with you by email or WhatsApp.
               </p>
-              <div className="ref">
-                <Icon name="flag" />
-                <span>{refCode}</span>
-                <button
-                  type="button"
-                  className="iconbtn sm"
-                  aria-label="Copy reservation reference"
-                  title="Copy reservation reference"
-                  onClick={() => {
-                    (navigator.clipboard
-                      ? navigator.clipboard.writeText(refCode)
-                      : Promise.reject()
-                    ).then(
-                      () => showToast('Reference copied'),
-                      () => showToast('Copy not available. Please copy it manually.'),
-                    );
-                  }}
-                >
-                  <Icon name="copy" />
-                </button>
-              </div>
+              {refCode ? (
+                <div className="ref">
+                  <Icon name="flag" />
+                  <span>{refCode}</span>
+                  <button
+                    type="button"
+                    className="iconbtn sm"
+                    aria-label="Copy reservation reference"
+                    title="Copy reservation reference"
+                    onClick={() => {
+                      (navigator.clipboard
+                        ? navigator.clipboard.writeText(refCode)
+                        : Promise.reject()
+                      ).then(
+                        () => showToast('Reference copied'),
+                        () => showToast('Copy not available. Please copy it manually.'),
+                      );
+                    }}
+                  >
+                    <Icon name="copy" />
+                  </button>
+                </div>
+              ) : (
+                <MissingReferenceNotice subject="reservation request" />
+              )}
               <div className="hubsum" style={{ position: 'static', marginTop: 18 }} id="hubsum">
                 {renderSummary()}
               </div>

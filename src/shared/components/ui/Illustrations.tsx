@@ -638,22 +638,41 @@ export function CustomDropdown({
   onChange,
   options,
   placeholder,
+  searchPlaceholder,
 }: {
   id: string;
   value: string;
   onChange: (val: string) => void;
   options: DdOption[];
   placeholder: string;
+  /** Adds a search box to the list when set. */
+  searchPlaceholder?: string;
 }) {
   const { openDdId, setOpenDdId } = useSite();
+  const [query, setQuery] = useState('');
   const isOpen = openDdId === id;
+  const q = query.trim().toLowerCase();
+  const shown = q
+    ? options.filter((x) => `${x.l} ${x.g || ''}`.toLowerCase().includes(q))
+    : options;
+
+  const open = () => {
+    setQuery('');
+    setOpenDdId(id);
+  };
+
+  const choose = (v: string) => {
+    onChange(v);
+    setOpenDdId(null);
+    document.getElementById(`dd-${id}`)?.focus();
+  };
   const sel = options.find((x) => x.v === value);
 
   const handleKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault();
       if (!isOpen) {
-        setOpenDdId(id);
+        open();
         return;
       }
       const box = e.currentTarget;
@@ -675,7 +694,7 @@ export function CustomDropdown({
         id={`dd-${id}`}
         aria-haspopup="listbox"
         aria-expanded={isOpen}
-        onClick={() => setOpenDdId(isOpen ? null : id)}
+        onClick={() => (isOpen ? setOpenDdId(null) : open())}
       >
         <span className={`dd-val ${sel ? '' : 'ph'}`.trim()}>
           {sel && sel.ic ? <Icon name={sel.ic} /> : null}
@@ -684,35 +703,56 @@ export function CustomDropdown({
         <Icon name="chevron-down" />
       </button>
       {isOpen && (
-        <div className="dd-list" role="listbox">
-          {options.map((x) => {
-            const showGroup = x.g && x.g !== lastG;
-            if (x.g) lastG = x.g;
-            return (
-              <div key={x.v} style={{ display: 'contents' }}>
-                {showGroup ? <div className="dd-g">{x.g}</div> : null}
-                <button
-                  type="button"
-                  role="option"
-                  aria-selected={x.v === value}
-                  className={`dd-opt ${x.v === value ? 'on' : ''}`.trim()}
-                  onClick={() => {
-                    onChange(x.v);
-                    setOpenDdId(null);
-                    const btn = document.getElementById(`dd-${id}`);
-                    if (btn) btn.focus();
-                  }}
-                >
-                  <span className="l">
-                    {x.ic ? <Icon name={x.ic} /> : null}
-                    {x.l}
-                  </span>
-                  {x.r ? <span className={`r ${x.rc || ''}`.trim()}>{x.r}</span> : null}
-                  {x.v === value ? <Icon name="check" className="ck" /> : null}
-                </button>
-              </div>
-            );
-          })}
+        <div className="dd-list">
+          {searchPlaceholder ? (
+            <div className="dd-search">
+              <Icon name="search" />
+              <input
+                type="text"
+                autoFocus
+                autoComplete="off"
+                placeholder={searchPlaceholder}
+                aria-label={searchPlaceholder}
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key !== 'Enter') return;
+                  e.preventDefault();
+                  if (q && shown[0]) choose(shown[0].v);
+                }}
+              />
+            </div>
+          ) : null}
+          {shown.length === 0 ? (
+            <div className="dd-none" role="status">
+              {q ? `No results for “${query.trim()}”` : 'Nothing to choose from yet'}
+            </div>
+          ) : null}
+          <div role="listbox" aria-label={placeholder}>
+            {shown.map((x) => {
+              const showGroup = x.g && x.g !== lastG;
+              if (x.g) lastG = x.g;
+              return (
+                <div key={x.v} style={{ display: 'contents' }}>
+                  {showGroup ? <div className="dd-g">{x.g}</div> : null}
+                  <button
+                    type="button"
+                    role="option"
+                    aria-selected={x.v === value}
+                    className={`dd-opt ${x.v === value ? 'on' : ''}`.trim()}
+                    onClick={() => choose(x.v)}
+                  >
+                    <span className="l">
+                      {x.ic ? <Icon name={x.ic} /> : null}
+                      {x.l}
+                    </span>
+                    {x.r ? <span className={`r ${x.rc || ''}`.trim()}>{x.r}</span> : null}
+                    {x.v === value ? <Icon name="check" className="ck" /> : null}
+                  </button>
+                </div>
+              );
+            })}
+          </div>
         </div>
       )}
     </div>

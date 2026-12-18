@@ -156,6 +156,7 @@ export default function HomePage() {
       p: (t.sort_order - 1) % 13,
       q: t.quote,
       r: t.programme_label,
+      photoUrl: t.photo_url,
     }));
   }, [homeData?.testimonials]);
 
@@ -647,7 +648,13 @@ export default function HomePage() {
                 <Icon name="quote" className="q" />
                 <blockquote>“{s.q}”</blockquote>
                 <div className="who">
-                  <Photo slot={`story-${i}`} idx={s.p} />
+                  {s.photoUrl ? (
+                    <div className="photo">
+                      <img src={s.photoUrl} alt={s.n} loading="lazy" />
+                    </div>
+                  ) : (
+                    <Photo slot={`story-${i}`} idx={s.p} />
+                  )}
                   <div>
                     <b>{s.n}</b>
                     <span className="s">{s.r}</span>

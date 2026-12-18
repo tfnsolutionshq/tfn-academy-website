@@ -44,3 +44,27 @@ export interface ApiApplicationResponse {
   currency?: string;
   created_at?: string;
 }
+
+export type TrainingEnvironment = 'inperson' | 'remote';
+
+export interface ApiWaitlistPayload {
+  programme_slug: string;
+  starting_point: StartingPoint | string;
+  name: string;
+  gender: string;
+  dob: string;
+  email: string;
+  phone: string;
+  whatsapp: string;
+  state: string;
+  heard_about?: string;
+  environment: TrainingEnvironment;
+  consent: boolean;
+  // Conditional minor (< 18) fields
+  guardian_name?: string;
+  guardian_phone?: string;
+}
+
+export interface ApiWaitlistResponse {
+  reference?: string;
+}

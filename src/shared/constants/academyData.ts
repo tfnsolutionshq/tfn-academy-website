@@ -4,7 +4,16 @@
  * blog posts, career roles, hub spaces/prices, kids, corporate, testimonials, FAQs,
  * and promo codes) come strictly from the backend API.
  */
-import type { BankDetails, StepTuple } from '@/shared/types/academy';
+import type { StepTuple } from '@/shared/types/academy';
+
+export type ApplicationKind = 'paid' | 'waitlist' | 'scholarship';
+
+// Set a type to true to let people apply for it again (Apply form and Scholarship page).
+export const OPEN_TYPES: Record<ApplicationKind, boolean> = {
+  paid: false,
+  waitlist: true,
+  scholarship: false,
+};
 
 export const HUB_ADDRESS =
   'Office B31, 4th Floor, Awka Trade Centre Complex, Plot 71 Emeka Anyaoku Boulevard, Aroma Junction, 420110, Awka';
@@ -12,15 +21,19 @@ export const HUB_ADDRESS =
 export const PAY_WINDOW_MINUTES = 30;
 export const PAY_WINDOW_MIN = PAY_WINDOW_MINUTES;
 
-export const BANK_DETAILS: BankDetails = {
-  bank: 'Bank name to be confirmed',
-  name: 'TurboFlux Network Solutions Ltd',
-  no: '0000000000',
-};
-export const BANK = BANK_DETAILS;
-
-export const WHATSAPP_COHORT_LINK = 'https://chat.whatsapp.com/TFN-cohort-invite-link';
+/**
+ * Cohort WhatsApp group invite.
+ * TODO before launch: replace this dummy link with the real invite (set to '' to hide the button).
+ */
+export const WHATSAPP_COHORT_LINK: string = 'https://chat.whatsapp.com/TFN-cohort-invite-link';
 export const WHATSAPP_LINK = WHATSAPP_COHORT_LINK;
+
+/**
+ * WhatsApp community for people on the waitlist.
+ * TODO before launch: replace this dummy link with the real invite (set to '' to hide the button).
+ */
+export const WHATSAPP_WAITLIST_LINK: string =
+  'https://chat.whatsapp.com/TFN-waitlist-invite-link';
 
 export const WHATSAPP_SUPPORT_NUMBER = '2347120033922';
 export const WA_NUMBER = WHATSAPP_SUPPORT_NUMBER;

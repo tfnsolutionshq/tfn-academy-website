@@ -1,11 +1,14 @@
 import { useMemo } from 'react';
 import { Link } from 'react-router-dom';
-import { SCHOL_PERKS, SCHOL_STEPS } from '@/shared/constants/academyData';
+import { OPEN_TYPES, SCHOL_PERKS, SCHOL_STEPS } from '@/shared/constants/academyData';
 import { Icon } from '@/shared/components/ui/Icon';
 import { Photo } from '@/shared/components/ui/Illustrations';
 import { SectionError, Skeleton } from '@/shared/components/ui/Loading';
 import { useSite } from '@/shared/context/SiteContext';
 import { useScholarshipsQuery } from '@/hooks/queries';
+
+const isOpen = OPEN_TYPES.scholarship;
+const applyLabel = (openLabel: string) => (isOpen ? openLabel : 'Join the waitlist');
 
 const ngn = (n: number) => 'NGN ' + n.toLocaleString('en-NG');
 
@@ -90,7 +93,7 @@ export default function ScholarshipPage() {
                 to="/apply"
                 onClick={() => startApplySchol('')}
               >
-                Apply for a scholarship <Icon name="arrow-right" className="arr" />
+                {applyLabel('Apply for a scholarship')} <Icon name="arrow-right" className="arr" />
               </Link>
               <a
                 className="btn btn-line"
@@ -212,7 +215,7 @@ export default function ScholarshipPage() {
                       to="/apply"
                       onClick={() => startApplySchol(x.code)}
                     >
-                      Apply for this scholarship <Icon name="arrow-right" className="arr" />
+                      {applyLabel('Apply for this scholarship')} <Icon name="arrow-right" className="arr" />
                     </Link>
                   </div>
                 </div>
@@ -222,15 +225,16 @@ export default function ScholarshipPage() {
                 <div className="sc-body" style={{ justifyContent: 'center', height: '100%' }}>
                   <h3>Not sure which one fits?</h3>
                   <p>
-                    Start your application and choose the closest match. Our team will guide you if
-                    another award suits you better.
+                    {isOpen
+                      ? 'Start your application and choose the closest match. Our team will guide you if another award suits you better.'
+                      : 'Join the waitlist and we’ll contact you when a place opens.'}
                   </p>
                   <Link
                     className="btn btn-accent btn-sm"
                     to="/apply"
                     onClick={() => startApplySchol('')}
                   >
-                    Start my application <Icon name="arrow-right" className="arr" />
+                    {applyLabel('Start my application')} <Icon name="arrow-right" className="arr" />
                   </Link>
                 </div>
               </div>
@@ -278,7 +282,7 @@ export default function ScholarshipPage() {
                   to="/apply"
                   onClick={() => startApplySchol('')}
                 >
-                  Apply for a scholarship <Icon name="arrow-right" className="arr" />
+                  {applyLabel('Apply for a scholarship')} <Icon name="arrow-right" className="arr" />
                 </Link>
                 <Link className="btn btn-line-w" to="/contact">
                   Ask a question

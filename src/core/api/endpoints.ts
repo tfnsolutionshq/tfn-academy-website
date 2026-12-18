@@ -38,6 +38,9 @@ export const ENDPOINTS = {
     initiatePayment: (applicationRef: string) =>
       `/applications/${encodeURIComponent(applicationRef)}/payments`,
   },
+  waitlist: {
+    join: '/applicant/waitlist',
+  },
   promoCodes: {
     validate: '/promo-codes/validate',
   },

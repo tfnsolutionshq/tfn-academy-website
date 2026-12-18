@@ -4,6 +4,7 @@ export * from './faq.service';
 export * from './programme.service';
 export * from './scholarship.service';
 export * from './application.service';
+export * from './waitlist.service';
 export * from './payment.service';
 export * from './kids.service';
 export * from './corporate.service';

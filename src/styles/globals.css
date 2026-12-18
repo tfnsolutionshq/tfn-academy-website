@@ -519,6 +519,10 @@ textarea.inp{height:auto;min-height:130px;padding:14px 16px;resize:vertical}
 .dd.open .dd-btn > .ic{transform:rotate(180deg)}
 .dd-list{position:absolute;z-index:40;left:0;right:0;top:calc(100% + 8px);max-height:340px;overflow-y:auto;background:var(--card);border:1.5px solid var(--line-2);border-radius:16px;padding:8px;box-shadow:var(--shadow);animation:pop .16s ease-out}
 @keyframes pop{from{opacity:0;transform:translateY(-6px) scale(.98)}}
+.dd-search{position:sticky;top:-8px;z-index:1;display:flex;align-items:center;gap:10px;margin:-8px -8px 6px;padding:0 20px;background:var(--card);border-bottom:1.5px solid var(--line-2)}
+.dd-search .ic{width:18px;height:18px;color:var(--muted);flex:none}
+.dd-search input{flex:1;min-width:0;height:50px;border:0;outline:0;background:none;color:var(--ink);font:inherit;font-size:1rem}
+.dd-none{padding:14px 12px;color:var(--muted)}
 .dd-g{font-size:.78rem;font-weight:800;color:var(--muted);padding:10px 12px 4px}
 .dd-opt{width:100%;display:flex;flex-wrap:wrap;row-gap:2px;gap:12px;align-items:center;justify-content:space-between;border:0;background:none;text-align:left;padding:11px 12px;border-radius:11px;font-size:.98rem;transition:background .1s}
 .dd-opt:hover,.dd-opt:focus-visible{background:var(--brand-soft);outline:0}
@@ -541,6 +545,7 @@ textarea.inp{height:auto;min-height:130px;padding:14px 16px;resize:vertical}
 .opt .rad{width:24px;height:24px;border-radius:50%;border:2px solid var(--line-2);display:grid;place-items:center;transition:all .15s}
 .opt.on .rad{border-color:var(--brand);background:var(--brand);color:#fff}
 .opt .rad .ic{width:14px;height:14px}
+.opt.on .rad .ic{color:#fff}
 .opts{display:grid;gap:10px}
 .opts.g3{grid-template-columns:repeat(3,1fr)}
 .apply{display:grid;grid-template-columns:260px minmax(0,1fr);gap:56px;align-items:start}
@@ -983,7 +988,8 @@ h2{letter-spacing:-.025em;line-height:1.15}
 .scard.help p{color:#CFD7F2}
 .scard.help h3{font-size:1.5rem}
 /* enrolment flow */
-.apply{grid-template-columns:240px minmax(0,1fr)}
+.apply{grid-template-columns:190px minmax(0,1fr)}
+.panel.plain{border:0;border-radius:0;padding:0;background:none}
 .stepper{grid-template-columns:1fr}
 .aprog{margin-bottom:18px;display:grid;gap:10px}
 .ap-top{display:flex;justify-content:space-between;gap:12px;font-size:.95rem;flex-wrap:wrap}

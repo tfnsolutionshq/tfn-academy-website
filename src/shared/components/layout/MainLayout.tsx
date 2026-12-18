@@ -4,6 +4,7 @@ import { Header } from '@/shared/components/layout/Header';
 import { Footer } from '@/shared/components/layout/Footer';
 import { Icon } from '@/shared/components/ui/Icon';
 import { Photo } from '@/shared/components/ui/Illustrations';
+import { PageErrorBoundary } from '@/shared/components/ui/PageErrorBoundary';
 import { useSite } from '@/shared/context/SiteContext';
 import { useTalentDetailQuery } from '@/hooks/queries';
 import { SectionError, Spinner } from '@/shared/components/ui/Loading';
@@ -267,7 +268,9 @@ export function MainLayout() {
         <Header />
       </div>
       <main id="main">
-        <Outlet />
+        <PageErrorBoundary resetKey={pathname}>
+          <Outlet />
+        </PageErrorBoundary>
       </main>
       <div id="footer">
         <Footer mcta={mcta} />
