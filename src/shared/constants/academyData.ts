@@ -29,11 +29,10 @@ export const WHATSAPP_COHORT_LINK: string = 'https://chat.whatsapp.com/TFN-cohor
 export const WHATSAPP_LINK = WHATSAPP_COHORT_LINK;
 
 /**
- * WhatsApp community for people on the waitlist.
- * TODO before launch: replace this dummy link with the real invite (set to '' to hide the button).
+ * WhatsApp community for people on the waitlist (set to '' to hide the button).
  */
 export const WHATSAPP_WAITLIST_LINK: string =
-  'https://chat.whatsapp.com/TFN-waitlist-invite-link';
+  'https://chat.whatsapp.com/HzG9vuFTIVSH66WxozGndO';
 
 export const WHATSAPP_SUPPORT_NUMBER = '2347120033922';
 export const WA_NUMBER = WHATSAPP_SUPPORT_NUMBER;
