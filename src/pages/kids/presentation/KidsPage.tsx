@@ -1,9 +1,9 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { EMAIL_REGEX, KIDS, KID_AGES, NG_PHONE_REGEX } from '@/shared/constants/academyData';
+import { EMAIL_REGEX, NG_PHONE_REGEX } from '@/shared/constants/academyData';
 import { Icon } from '@/shared/components/ui/Icon';
 import { CustomDropdown, Photo } from '@/shared/components/ui/Illustrations';
-import { Skeleton, Spinner } from '@/shared/components/ui/Loading';
+import { SectionError, Skeleton, Spinner } from '@/shared/components/ui/Loading';
 import { useToast } from '@/shared/context/ToastContext';
 import { useKidsContentQuery, useKidsRegistrationMutation } from '@/hooks/queries';
 
@@ -23,13 +23,6 @@ const INITIAL_KIDS = {
   consent: false,
 };
 
-const toSlug = (s: string) =>
-  s
-    .toLowerCase()
-    .replace(/&/g, '')
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '');
-
 export default function KidsPage() {
   const { showToast } = useToast();
   const [form, setForm] = useState(INITIAL_KIDS);
@@ -37,35 +30,27 @@ export default function KidsPage() {
   const [submitErr, setSubmitErr] = useState('');
   const [sent, setSent] = useState(false);
 
-  const { data: apiKids, isLoading: isKidsLoading } = useKidsContentQuery();
+  const {
+    data: apiKids,
+    isLoading: isKidsLoading,
+    isError: isKidsError,
+    refetch: refetchKids,
+  } = useKidsContentQuery();
   const { mutateAsync: registerKids, isPending: isSubmitting } = useKidsRegistrationMutation();
 
-  const ageGroups = useMemo(() => {
-    if (apiKids?.age_groups && apiKids.age_groups.length > 0) {
-      return apiKids.age_groups;
-    }
-    return KID_AGES;
-  }, [apiKids?.age_groups]);
+  const ageGroups = useMemo(() => apiKids?.age_groups || [], [apiKids?.age_groups]);
 
   const kidsProgrammes = useMemo(() => {
-    if (apiKids?.programmes && apiKids.programmes.length > 0) {
-      return [...apiKids.programmes]
-        .sort((a, b) => a.sort_order - b.sort_order)
-        .map((p) => ({
-          slug: p.slug,
-          name: p.name,
-          description: p.description,
-          icon: p.icon || 'code',
-          tags: p.tags || [],
-        }));
-    }
-    return KIDS.map((k) => ({
-      slug: toSlug(k.t),
-      name: k.t,
-      description: k.d,
-      icon: k.ic,
-      tags: k.tags,
-    }));
+    if (!apiKids?.programmes) return [];
+    return [...apiKids.programmes]
+      .sort((a, b) => a.sort_order - b.sort_order)
+      .map((p) => ({
+        slug: p.slug,
+        name: p.name,
+        description: p.description,
+        icon: p.icon || 'code',
+        tags: p.tags || [],
+      }));
   }, [apiKids?.programmes]);
 
   const updateField = (key: keyof typeof INITIAL_KIDS, val: string | boolean) => {
@@ -193,39 +178,50 @@ export default function KidsPage() {
           <div className="head">
             <h2>What young learners can explore</h2>
             <p>
-              Programmes are designed for {ageGroups.length} age bands:{' '}
-              {ageGroups.join(' and ')}.
+              {ageGroups.length > 0
+                ? `Programmes are designed for ${ageGroups.length} age bands: ${ageGroups.join(' and ')}.`
+                : 'Hands-on holiday programmes tailored to different age groups.'}
             </p>
           </div>
-          <div className="kgrid">
-            {isKidsLoading && !apiKids
-              ? Array.from({ length: 6 }).map((_, idx) => (
-                  <div key={idx} className="kcard" style={{ display: 'grid', gap: 12 }}>
-                    <Skeleton width="36px" height="36px" radius="10px" />
-                    <Skeleton width="65%" height="22px" radius="6px" />
-                    <Skeleton width="100%" height="14px" radius="4px" />
-                    <Skeleton width="80%" height="14px" radius="4px" />
-                    <div style={{ display: 'flex', gap: 6 }}>
-                      <Skeleton width="60px" height="22px" radius="999px" />
-                      <Skeleton width="72px" height="22px" radius="999px" />
-                    </div>
+          {isKidsLoading && !apiKids ? (
+            <div className="kgrid">
+              {Array.from({ length: 6 }).map((_, idx) => (
+                <div key={idx} className="kcard" style={{ display: 'grid', gap: 12 }}>
+                  <Skeleton width="36px" height="36px" radius="10px" />
+                  <Skeleton width="65%" height="22px" radius="6px" />
+                  <Skeleton width="100%" height="14px" radius="4px" />
+                  <Skeleton width="80%" height="14px" radius="4px" />
+                  <div style={{ display: 'flex', gap: 6 }}>
+                    <Skeleton width="60px" height="22px" radius="999px" />
+                    <Skeleton width="72px" height="22px" radius="999px" />
                   </div>
-                ))
-              : kidsProgrammes.map((k) => (
-                  <div key={k.slug} className="kcard">
-                    <Icon name={k.icon} />
-                    <h3>{k.name}</h3>
-                    <p>{k.description}</p>
-                    <div className="tags" style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                      {k.tags.map((x) => (
-                        <span key={x} className="tag">
-                          {x}
-                        </span>
-                      ))}
-                    </div>
+                </div>
+              ))}
+            </div>
+          ) : isKidsError && !apiKids ? (
+            <SectionError
+              title="Couldn’t load holiday programmes"
+              message="Please check your internet connection and try again."
+              onRetry={() => void refetchKids()}
+            />
+          ) : (
+            <div className="kgrid">
+              {kidsProgrammes.map((k) => (
+                <div key={k.slug} className="kcard">
+                  <Icon name={k.icon} />
+                  <h3>{k.name}</h3>
+                  <p>{k.description}</p>
+                  <div className="tags" style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                    {k.tags.map((x) => (
+                      <span key={x} className="tag">
+                        {x}
+                      </span>
+                    ))}
                   </div>
-                ))}
-          </div>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       </section>
 

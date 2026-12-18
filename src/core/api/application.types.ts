@@ -21,9 +21,9 @@ export interface ApiApplicationPayload {
   // Conditional scholarship fields
   scholarship_code?: string | null;
   motivation?: string;
-  supporting_details?: string;
+  supporting_info?: string;
   financial_circumstances?: string;
-  portfolio_url?: string;
+  document?: File | null;
   // Conditional minor (< 18) fields
   guardian_name?: string;
   guardian_phone?: string;
@@ -43,4 +43,28 @@ export interface ApiApplicationResponse {
   amount_due?: string;
   currency?: string;
   created_at?: string;
+}
+
+export type TrainingEnvironment = 'inperson' | 'remote';
+
+export interface ApiWaitlistPayload {
+  programme_slug: string;
+  starting_point: StartingPoint | string;
+  name: string;
+  gender: string;
+  dob: string;
+  email: string;
+  phone: string;
+  whatsapp: string;
+  state: string;
+  heard_about?: string;
+  environment: TrainingEnvironment;
+  consent: boolean;
+  // Conditional minor (< 18) fields
+  guardian_name?: string;
+  guardian_phone?: string;
+}
+
+export interface ApiWaitlistResponse {
+  reference?: string;
 }

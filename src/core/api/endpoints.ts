@@ -6,6 +6,9 @@ export const ENDPOINTS = {
   home: {
     aggregate: '/home',
   },
+  settings: {
+    public: '/settings/public',
+  },
   faqs: {
     list: '/faqs',
   },
@@ -35,6 +38,9 @@ export const ENDPOINTS = {
     initiatePayment: (applicationRef: string) =>
       `/applications/${encodeURIComponent(applicationRef)}/payments`,
   },
+  waitlist: {
+    join: '/applicant/waitlist',
+  },
   promoCodes: {
     validate: '/promo-codes/validate',
   },
@@ -55,6 +61,13 @@ export const ENDPOINTS = {
   certificates: {
     verify: (certificateNumber: string) =>
       `/certificates/verify/${encodeURIComponent(certificateNumber)}`,
+  },
+  certifications: {
+    list: '/certifications',
+  },
+  videos: {
+    list: '/videos',
+    detail: (id: string) => `/videos/${encodeURIComponent(id)}`,
   },
   hub: {
     overview: '/hub',

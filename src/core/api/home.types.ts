@@ -37,6 +37,7 @@ export interface ApiTestimonial {
   programme_label: string;
   quote: string;
   sort_order: number;
+  photo_url: string | null;
 }
 
 export interface ApiHubPrice {

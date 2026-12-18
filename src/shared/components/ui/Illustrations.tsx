@@ -1,6 +1,5 @@
 import { useState, type KeyboardEvent, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { findTrack } from '@/shared/constants/academyData';
 import type { BlogPost, FaqItem, Track } from '@/shared/types/academy';
 import { Icon } from '@/shared/components/ui/Icon';
 import { useSite } from '@/shared/context/SiteContext';
@@ -122,7 +121,7 @@ export function personSvg(i: number): string {
     <path d="M86 500 L104 414 Q107 402 120 402 L280 402 Q293 402 296 414 L314 500Z" fill="#CBD2DB"/>
     <rect x="108" y="406" width="184" height="4" rx="2" fill="#fff" opacity=".6"/>
     <circle cx="200" cy="456" r="15" style="fill:var(--accent)"/>`;
-  return `<svg viewBox="0 0 400 500" preserveAspectRatio="xMidYMin slice" role="img" aria-label="Illustrated student placeholder">${bg}${kid ? `<g transform="translate(200 500) scale(.9) translate(-200 -500)">${fig}</g>` : fig}</svg>`;
+  return `<svg viewBox="0 0 400 500" preserveAspectRatio="xMidYMin slice" aria-hidden="true">${bg}${kid ? `<g transform="translate(200 500) scale(.9) translate(-200 -500)">${fig}</g>` : fig}</svg>`;
 }
 
 export function spaceSvg(v: number): string {
@@ -306,8 +305,17 @@ const DEFAULT_SLOT_IMAGES: Record<string, string> = {
   'corp-online': corpOnlineImg,
   'corp-band': corpBandImg,
 
-  // Hire Talents hero
+  // Hire Talents hero & homepage mini avatars
   hire: hireImg,
+  mini0: who1Img,
+  mini1: who2Img,
+  mini2: who3Img,
+  mini3: who4Img,
+
+  // Homepage "See life at TFN" showcase slots
+  'vid-hub': hubSpaceTrainingImg,
+  'vid-train': whyImg,
+  'vid-stories': hero1Img,
 
   // TFN Hub
   hub1: hub1Img,
@@ -327,30 +335,17 @@ export function Photo({
   idx: number;
   className?: string;
 }) {
-  const { photos, pickPhoto } = useSite();
-  const effectiveSrc = photos[slot] || DEFAULT_SLOT_IMAGES[slot];
+  const effectiveSrc = DEFAULT_SLOT_IMAGES[slot];
   return (
     <div className={`photo ${className}`.trim()} data-slot={slot}>
       {effectiveSrc ? (
-        <img src={effectiveSrc} alt="Student photo" loading="lazy" />
+        <img src={effectiveSrc} alt="" loading="lazy" />
       ) : (
         <div
           style={{ width: '100%', height: '100%', display: 'contents' }}
           dangerouslySetInnerHTML={{ __html: personSvg(idx) }}
         />
       )}
-      <button
-        type="button"
-        className="rp"
-        onClick={(e) => {
-          e.preventDefault();
-          e.stopPropagation();
-          pickPhoto(slot);
-        }}
-      >
-        <Icon name="camera" />
-        Replace photo
-      </button>
     </div>
   );
 }
@@ -364,39 +359,25 @@ export function Scene({
   v: number;
   className?: string;
 }) {
-  const { photos, pickPhoto } = useSite();
-  const effectiveSrc = photos[slot] || DEFAULT_SLOT_IMAGES[slot];
-  const fullSvg = `<svg viewBox="0 0 600 400" preserveAspectRatio="xMidYMid slice" role="img" aria-label="Illustrated space placeholder">${spaceSvg(v)}</svg>`;
+  const effectiveSrc = DEFAULT_SLOT_IMAGES[slot];
+  const fullSvg = `<svg viewBox="0 0 600 400" preserveAspectRatio="xMidYMid slice" aria-hidden="true">${spaceSvg(v)}</svg>`;
   return (
     <div className={`photo ${className}`.trim()} data-slot={slot}>
       {effectiveSrc ? (
-        <img src={effectiveSrc} alt="Space photo" loading="lazy" />
+        <img src={effectiveSrc} alt="" loading="lazy" />
       ) : (
         <div
           style={{ width: '100%', height: '100%', display: 'contents' }}
           dangerouslySetInnerHTML={{ __html: fullSvg }}
         />
       )}
-      <button
-        type="button"
-        className="rp"
-        onClick={(e) => {
-          e.preventDefault();
-          e.stopPropagation();
-          pickPhoto(slot);
-        }}
-      >
-        <Icon name="camera" />
-        Replace photo
-      </button>
     </div>
   );
 }
 
 export function BlogCover({ post, extraClass = '' }: { post: BlogPost; extraClass?: string }) {
-  const { photos, pickPhoto } = useSite();
   const slot = 'blog-' + post.slug;
-  const effectiveSrc = post.coverUrl || photos[slot] || DEFAULT_SLOT_IMAGES[slot];
+  const effectiveSrc = post.coverUrl || DEFAULT_SLOT_IMAGES[slot];
   return (
     <div className={`bcover v${post.v} ${extraClass}`.trim()} data-slot={slot}>
       {effectiveSrc ? (
@@ -404,18 +385,6 @@ export function BlogCover({ post, extraClass = '' }: { post: BlogPost; extraClas
       ) : (
         <Icon name={post.ic} />
       )}
-      <button
-        type="button"
-        className="rp"
-        onClick={(e) => {
-          e.preventDefault();
-          e.stopPropagation();
-          pickPhoto(slot);
-        }}
-      >
-        <Icon name="camera" />
-        Replace image
-      </button>
     </div>
   );
 }
@@ -502,32 +471,127 @@ export function CertChip({ cert }: { cert: string }) {
   );
 }
 
-export function FaqList({ items, defaultOpen = 0 }: { items: FaqItem[]; defaultOpen?: number }) {
+export function FaqList({
+  items,
+  defaultOpen = 0,
+  pageSize = 8,
+}: {
+  items: FaqItem[];
+  defaultOpen?: number;
+  pageSize?: number;
+}) {
+  const [page, setPage] = useState(1);
   const [openIdx, setOpenIdx] = useState<number | null>(defaultOpen);
+
+  const totalPages = Math.max(1, Math.ceil(items.length / pageSize));
+  const safePage = Math.min(page, totalPages);
+  const start = (safePage - 1) * pageSize;
+  const pageItems = items.slice(start, start + pageSize);
+
+  const handlePageChange = (nextPage: number) => {
+    setPage(nextPage);
+    setOpenIdx(null);
+  };
+
   return (
-    <div className="faq">
-      {items.map(([q, a, o], i) => {
-        const isOpen = openIdx === i;
-        return (
-          <div key={q} className={`qa ${isOpen ? 'open' : ''}`.trim()}>
-            <button
-              type="button"
-              aria-expanded={isOpen}
-              onClick={() => setOpenIdx(isOpen ? null : i)}
-            >
-              {q}
-              <Icon name="chevron-down" />
-            </button>
-            <div className="bw">
-              <div className="bi">
-                <div className="a">
-                  {a} {o ? <OdTag id={o} /> : null}
+    <div>
+      <div className="faq">
+        {pageItems.map(([q, a, o], i) => {
+          const globalIdx = start + i;
+          const isOpen = openIdx === globalIdx;
+          return (
+            <div key={`${globalIdx}-${q}`} className={`qa ${isOpen ? 'open' : ''}`.trim()}>
+              <button
+                type="button"
+                aria-expanded={isOpen}
+                onClick={() => setOpenIdx(isOpen ? null : globalIdx)}
+              >
+                {q}
+                <Icon name="chevron-down" />
+              </button>
+              <div className="bw">
+                <div className="bi">
+                  <div className="a">
+                    {a} {o ? <OdTag id={o} /> : null}
+                  </div>
                 </div>
               </div>
             </div>
+          );
+        })}
+      </div>
+
+      {totalPages > 1 ? (
+        <nav
+          aria-label="FAQ pages"
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: 10,
+            marginTop: 18,
+          }}
+        >
+          <span className="muted small">
+            Showing {start + 1}–{Math.min(start + pageSize, items.length)} of {items.length}{' '}
+            questions
+          </span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            <button
+              type="button"
+              className="iconbtn sm"
+              aria-label="Previous page"
+              disabled={safePage <= 1}
+              onClick={() => handlePageChange(safePage - 1)}
+              style={{
+                width: 34,
+                height: 34,
+                opacity: safePage <= 1 ? 0.38 : 1,
+                cursor: safePage <= 1 ? 'default' : 'pointer',
+              }}
+            >
+              <Icon name="arrow-left" />
+            </button>
+            {Array.from({ length: totalPages }, (_, idx) => {
+              const p = idx + 1;
+              return (
+                <button
+                  key={p}
+                  type="button"
+                  className={`chip ${p === safePage ? 'on' : ''}`.trim()}
+                  style={{
+                    minWidth: 34,
+                    height: 34,
+                    justifyContent: 'center',
+                    padding: '0 10px',
+                    fontSize: '0.84rem',
+                  }}
+                  onClick={() => handlePageChange(p)}
+                  aria-current={p === safePage ? 'page' : undefined}
+                >
+                  {p}
+                </button>
+              );
+            })}
+            <button
+              type="button"
+              className="iconbtn sm"
+              aria-label="Next page"
+              disabled={safePage >= totalPages}
+              onClick={() => handlePageChange(safePage + 1)}
+              style={{
+                width: 34,
+                height: 34,
+                opacity: safePage >= totalPages ? 0.38 : 1,
+                cursor: safePage >= totalPages ? 'default' : 'pointer',
+              }}
+            >
+              <Icon name="arrow-right" />
+            </button>
           </div>
-        );
-      })}
+        </nav>
+      ) : null}
     </div>
   );
 }
@@ -574,22 +638,41 @@ export function CustomDropdown({
   onChange,
   options,
   placeholder,
+  searchPlaceholder,
 }: {
   id: string;
   value: string;
   onChange: (val: string) => void;
   options: DdOption[];
   placeholder: string;
+  /** Adds a search box to the list when set. */
+  searchPlaceholder?: string;
 }) {
   const { openDdId, setOpenDdId } = useSite();
+  const [query, setQuery] = useState('');
   const isOpen = openDdId === id;
+  const q = query.trim().toLowerCase();
+  const shown = q
+    ? options.filter((x) => `${x.l} ${x.g || ''}`.toLowerCase().includes(q))
+    : options;
+
+  const open = () => {
+    setQuery('');
+    setOpenDdId(id);
+  };
+
+  const choose = (v: string) => {
+    onChange(v);
+    setOpenDdId(null);
+    document.getElementById(`dd-${id}`)?.focus();
+  };
   const sel = options.find((x) => x.v === value);
 
   const handleKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault();
       if (!isOpen) {
-        setOpenDdId(id);
+        open();
         return;
       }
       const box = e.currentTarget;
@@ -611,7 +694,7 @@ export function CustomDropdown({
         id={`dd-${id}`}
         aria-haspopup="listbox"
         aria-expanded={isOpen}
-        onClick={() => setOpenDdId(isOpen ? null : id)}
+        onClick={() => (isOpen ? setOpenDdId(null) : open())}
       >
         <span className={`dd-val ${sel ? '' : 'ph'}`.trim()}>
           {sel && sel.ic ? <Icon name={sel.ic} /> : null}
@@ -620,70 +703,60 @@ export function CustomDropdown({
         <Icon name="chevron-down" />
       </button>
       {isOpen && (
-        <div className="dd-list" role="listbox">
-          {options.map((x) => {
-            const showGroup = x.g && x.g !== lastG;
-            if (x.g) lastG = x.g;
-            return (
-              <div key={x.v} style={{ display: 'contents' }}>
-                {showGroup ? <div className="dd-g">{x.g}</div> : null}
-                <button
-                  type="button"
-                  role="option"
-                  aria-selected={x.v === value}
-                  className={`dd-opt ${x.v === value ? 'on' : ''}`.trim()}
-                  onClick={() => {
-                    onChange(x.v);
-                    setOpenDdId(null);
-                    const btn = document.getElementById(`dd-${id}`);
-                    if (btn) btn.focus();
-                  }}
-                >
-                  <span className="l">
-                    {x.ic ? <Icon name={x.ic} /> : null}
-                    {x.l}
-                  </span>
-                  {x.r ? <span className={`r ${x.rc || ''}`.trim()}>{x.r}</span> : null}
-                  {x.v === value ? <Icon name="check" className="ck" /> : null}
-                </button>
-              </div>
-            );
-          })}
+        <div className="dd-list">
+          {searchPlaceholder ? (
+            <div className="dd-search">
+              <Icon name="search" />
+              <input
+                type="text"
+                autoFocus
+                autoComplete="off"
+                placeholder={searchPlaceholder}
+                aria-label={searchPlaceholder}
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key !== 'Enter') return;
+                  e.preventDefault();
+                  if (q && shown[0]) choose(shown[0].v);
+                }}
+              />
+            </div>
+          ) : null}
+          {shown.length === 0 ? (
+            <div className="dd-none" role="status">
+              {q ? `No results for “${query.trim()}”` : 'Nothing to choose from yet'}
+            </div>
+          ) : null}
+          <div role="listbox" aria-label={placeholder}>
+            {shown.map((x) => {
+              const showGroup = x.g && x.g !== lastG;
+              if (x.g) lastG = x.g;
+              return (
+                <div key={x.v} style={{ display: 'contents' }}>
+                  {showGroup ? <div className="dd-g">{x.g}</div> : null}
+                  <button
+                    type="button"
+                    role="option"
+                    aria-selected={x.v === value}
+                    className={`dd-opt ${x.v === value ? 'on' : ''}`.trim()}
+                    onClick={() => choose(x.v)}
+                  >
+                    <span className="l">
+                      {x.ic ? <Icon name={x.ic} /> : null}
+                      {x.l}
+                    </span>
+                    {x.r ? <span className={`r ${x.rc || ''}`.trim()}>{x.r}</span> : null}
+                    {x.v === value ? <Icon name="check" className="ck" /> : null}
+                  </button>
+                </div>
+              );
+            })}
+          </div>
         </div>
       )}
     </div>
   );
 }
 
-const esc = (s: unknown) =>
-  String(s ?? '').replace(
-    /[&<>"']/g,
-    (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c] || c,
-  );
-
-export function downloadSyllabus(slug: string, showToast: (msg: string) => void) {
-  const t = findTrack(slug);
-  if (!t) return;
-  const h = `<!doctype html><html lang="en"><meta charset="utf-8"><title>${esc(t.short)} syllabus | TFN Academy</title><style>body{font:16px/1.6 system-ui,sans-serif;max-width:760px;margin:40px auto;padding:0 20px;color:#0B1230}h1{font-size:2rem;margin:0}h2{margin-top:2rem;border-bottom:2px solid #1F4FE0;padding-bottom:6px}li{margin:6px 0}small{color:#5C668A}</style><body><small>TFN Academy, a subsidiary of TFN Solutions</small><h1>${esc(t.short)}</h1><p>${esc(t.line)}</p>
-  <h2>What you’ll learn</h2><p>${esc(t.fq['Need to know'])}</p><h2>What you’ll be able to do</h2><p>${esc(t.fq['Able to do'])}</p>
-  ${t.levels
-    .map(
-      (l) =>
-        `<h2>${esc(l.kind)}: curriculum</h2><p><i>${esc(l.pre)}</i></p><ol>${l.mods
-          .map((m) => `<li><b>${esc(m.n)}</b><br>${esc(m.t)}</li>`)
-          .join('')}</ol><h3>Projects</h3><ul>${l.projs
-          .map((p) => `<li><b>${esc(p.k)}:</b> ${esc(p.t)}</li>`)
-          .join('')}</ul>`,
-    )
-    .join('')}
-  <h2>Certifications</h2><ul>${t.certs.map((c) => `<li>${esc(c)}</li>`).join('')}</ul><h2>Tools and accounts</h2><p>${esc(t.tools)}</p><p><small>Learning format: in person and hybrid. Cohort dates and fees are shared by admissions after you apply.</small></p></body></html>`;
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([h], { type: 'text/html' }));
-  a.download = `TFN-Academy-${slug}-syllabus.html`;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
-  showToast(`${t.short} syllabus downloaded`);
-}
 

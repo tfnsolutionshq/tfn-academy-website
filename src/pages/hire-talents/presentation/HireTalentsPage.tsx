@@ -1,20 +1,14 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import {
-  BUDGETS,
-  EMAIL_REGEX,
-  TALENT,
-  TRACKS,
-  findCategory,
-  findTrack,
-} from '@/shared/constants/academyData';
+import { BUDGETS, EMAIL_REGEX } from '@/shared/constants/academyData';
 import { Icon } from '@/shared/components/ui/Icon';
 import { CustomDropdown, Photo } from '@/shared/components/ui/Illustrations';
-import { Skeleton, Spinner } from '@/shared/components/ui/Loading';
+import { SectionError, Skeleton, Spinner } from '@/shared/components/ui/Loading';
 import { useSite } from '@/shared/context/SiteContext';
 import { useToast } from '@/shared/context/ToastContext';
 import {
   useConsultationMutation,
+  useProgrammeCategoriesQuery,
   useProgrammesQuery,
   useTalentsQuery,
 } from '@/hooks/queries';
@@ -60,63 +54,76 @@ export default function HireTalentsPage() {
   const [submitErr, setSubmitErr] = useState('');
   const [submitted, setSubmitted] = useState<ApiConsultationResponse | null>(null);
 
-  const { data: allTalentsPage, isLoading: isAllLoading } = useTalentsQuery({ per_page: 50 });
-  const { data: filteredTalentsPage, isFetching: isFilterFetching } = useTalentsQuery(
+  const {
+    data: allTalentsPage,
+    isLoading: isAllLoading,
+    isError: isAllError,
+    refetch: refetchAllTalents,
+  } = useTalentsQuery({ per_page: 50 });
+  const {
+    data: filteredTalentsPage,
+    isFetching: isFilterFetching,
+    isError: isFilterError,
+    refetch: refetchFilteredTalents,
+  } = useTalentsQuery(
     hireNiche !== 'all' ? { programme: hireNiche, per_page: 50 } : { per_page: 50 },
   );
-  const { data: apiProgrammesPage } = useProgrammesQuery({ per_page: 50 });
+  const { data: apiProgrammesPage } = useProgrammesQuery({ per_page: 100 });
+  const { data: apiCategories } = useProgrammeCategoriesQuery();
   const { mutateAsync: submitConsultation, isPending: isSubmitting } =
     useConsultationMutation();
 
-  const allTalents = useMemo<DisplayTalent[]>(() => {
-    if (allTalentsPage?.data && allTalentsPage.data.length > 0) {
-      return allTalentsPage.data.map((t, idx) => {
-        const local = TALENT.find((x) => x.id === t.code);
-        return {
-          code: t.code,
-          name: t.name,
-          progSlug: t.programme?.slug || local?.s || 'frontend',
-          progShort: t.programme?.short_name || findTrack(t.programme?.slug || '')?.short || '',
-          photoIdx: local?.p ?? idx % 13,
-          photoUrl: t.photo_url,
-          role: t.role_title,
-          skills: t.skills || [],
-          availability: t.availability,
-        };
-      });
+  const progMap = useMemo(() => {
+    const map: Record<string, { short: string; icon: string }> = {};
+    for (const p of apiProgrammesPage?.data || []) {
+      map[p.slug] = { short: p.short_name, icon: p.icon || 'blocks' };
     }
-    return TALENT.map((t) => ({
-      code: t.id,
-      name: t.n,
-      progSlug: t.s,
-      progShort: findTrack(t.s)?.short || t.s,
-      photoIdx: t.p,
-      photoUrl: null,
-      role: t.role,
-      skills: t.skills,
-      availability: t.av,
-    }));
-  }, [allTalentsPage?.data]);
+    return map;
+  }, [apiProgrammesPage?.data]);
+
+  const categoryMap = useMemo(() => {
+    const map: Record<string, string> = {};
+    for (const c of apiCategories || []) {
+      map[c.slug] = c.name;
+    }
+    return map;
+  }, [apiCategories]);
+
+  const allTalents = useMemo<DisplayTalent[]>(() => {
+    if (!allTalentsPage?.data) return [];
+    return allTalentsPage.data.map((t, idx) => {
+      const slug = t.programme?.slug || '';
+      return {
+        code: t.code,
+        name: t.name,
+        progSlug: slug,
+        progShort: t.programme?.short_name || progMap[slug]?.short || slug,
+        photoIdx: idx % 13,
+        photoUrl: t.photo_url,
+        role: t.role_title,
+        skills: t.skills || [],
+        availability: t.availability,
+      };
+    });
+  }, [allTalentsPage?.data, progMap]);
 
   const filteredTalent = useMemo<DisplayTalent[]>(() => {
-    if (filteredTalentsPage?.data) {
-      return filteredTalentsPage.data.map((t, idx) => {
-        const local = TALENT.find((x) => x.id === t.code);
-        return {
-          code: t.code,
-          name: t.name,
-          progSlug: t.programme?.slug || local?.s || 'frontend',
-          progShort: t.programme?.short_name || findTrack(t.programme?.slug || '')?.short || '',
-          photoIdx: local?.p ?? idx % 13,
-          photoUrl: t.photo_url,
-          role: t.role_title,
-          skills: t.skills || [],
-          availability: t.availability,
-        };
-      });
-    }
-    return allTalents.filter((t) => hireNiche === 'all' || t.progSlug === hireNiche);
-  }, [allTalents, filteredTalentsPage?.data, hireNiche]);
+    if (!filteredTalentsPage?.data) return [];
+    return filteredTalentsPage.data.map((t, idx) => {
+      const slug = t.programme?.slug || '';
+      return {
+        code: t.code,
+        name: t.name,
+        progSlug: slug,
+        progShort: t.programme?.short_name || progMap[slug]?.short || slug,
+        photoIdx: idx % 13,
+        photoUrl: t.photo_url,
+        role: t.role_title,
+        skills: t.skills || [],
+        availability: t.availability,
+      };
+    });
+  }, [filteredTalentsPage?.data, progMap]);
 
   useEffect(() => {
     if (consultPreset.key > 0) {
@@ -145,8 +152,8 @@ export default function HireTalentsPage() {
   const chipOptions = useMemo<Array<[id: string, label: string]>>(() => {
     const seen = new Map<string, string>();
     for (const t of allTalents) {
-      if (!seen.has(t.progSlug)) {
-        seen.set(t.progSlug, t.progShort || findTrack(t.progSlug)?.short || t.progSlug);
+      if (t.progSlug && !seen.has(t.progSlug)) {
+        seen.set(t.progSlug, t.progShort || t.progSlug);
       }
     }
     return [['all', 'All niches'], ...Array.from(seen.entries())];
@@ -154,40 +161,29 @@ export default function HireTalentsPage() {
 
   const talentOpts = useMemo(
     () => [
-      ...allTalents.map((t) => {
-        const tr = findTrack(t.progSlug);
-        return {
-          v: t.code,
-          l: t.name,
-          r: t.role,
-          ic: tr?.ic || 'user-check',
-        };
-      }),
+      ...allTalents.map((t) => ({
+        v: t.code,
+        l: t.name,
+        r: t.role,
+        ic: progMap[t.progSlug]?.icon || 'user-check',
+      })),
       { v: 'any', l: 'No specific talent (match me)', ic: 'users' },
     ],
-    [allTalents],
+    [allTalents, progMap],
   );
 
   const needOpts = useMemo(() => {
-    const progs =
-      apiProgrammesPage?.data && apiProgrammesPage.data.length > 0
-        ? apiProgrammesPage.data.map((p) => ({
-            v: p.slug,
-            l: p.short_name,
-            ic: p.icon || 'blocks',
-            g: findCategory(p.category)?.name || p.category,
-          }))
-        : TRACKS.map((t) => ({
-            v: t.slug,
-            l: t.short,
-            ic: t.ic,
-            g: findCategory(t.cat)?.name,
-          }));
+    const progs = (apiProgrammesPage?.data || []).map((p) => ({
+      v: p.slug,
+      l: p.short_name,
+      ic: p.icon || 'blocks',
+      g: categoryMap[p.category] || p.category,
+    }));
     return [
       ...progs,
       { v: 'Not sure yet', l: 'Not sure yet, advise me', ic: 'compass', g: 'Other' },
     ];
-  }, [apiProgrammesPage?.data]);
+  }, [apiProgrammesPage?.data, categoryMap]);
 
   const selectedTalent = form.talent ? allTalents.find((t) => t.code === form.talent) : null;
 
@@ -420,39 +416,71 @@ export default function HireTalentsPage() {
           </div>
 
           <div id="tgrid">
-            <div className="talent">
-              {isAllLoading && !allTalentsPage
-                ? Array.from({ length: 6 }).map((_, idx) => (
-                    <div key={idx} className="tcardx" style={{ pointerEvents: 'none' }}>
-                      <Skeleton height="220px" radius="16px" />
-                      <div className="tb" style={{ display: 'grid', gap: 10 }}>
-                        <Skeleton width="65%" height="20px" radius="6px" />
-                        <Skeleton width="50%" height="14px" radius="4px" />
-                        <div style={{ display: 'flex', gap: 6 }}>
-                          <Skeleton width="64px" height="22px" radius="999px" />
-                          <Skeleton width="76px" height="22px" radius="999px" />
-                        </div>
+            {isAllLoading && !allTalentsPage ? (
+              <div className="talent">
+                {Array.from({ length: 6 }).map((_, idx) => (
+                  <div key={idx} className="tcardx" style={{ pointerEvents: 'none' }}>
+                    <Skeleton height="220px" radius="16px" />
+                    <div className="tb" style={{ display: 'grid', gap: 10 }}>
+                      <Skeleton width="65%" height="20px" radius="6px" />
+                      <Skeleton width="50%" height="14px" radius="4px" />
+                      <div style={{ display: 'flex', gap: 6 }}>
+                        <Skeleton width="64px" height="22px" radius="999px" />
+                        <Skeleton width="76px" height="22px" radius="999px" />
                       </div>
                     </div>
-                  ))
-                : filteredTalent.map((t) => {
-                    const extra = t.skills.length - 2;
-                    return (
-                      <div
-                        key={t.code}
-                        className="tcardx"
-                        tabIndex={0}
-                        role="button"
-                        aria-label={`View ${t.name}’s profile`}
-                        onClick={() => openTalentProfile(t.code)}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter' || e.key === ' ') {
-                            e.preventDefault();
-                            openTalentProfile(t.code);
-                          }
-                        }}
-                      >
-                        {t.photoUrl ? (
+                  </div>
+                ))}
+              </div>
+            ) : (isAllError && !allTalentsPage) || (isFilterError && !filteredTalentsPage) ? (
+              <SectionError
+                title="Couldn’t load talent profiles"
+                message="Please check your internet connection and try again."
+                onRetry={() => {
+                  void refetchAllTalents();
+                  void refetchFilteredTalents();
+                }}
+              />
+            ) : filteredTalent.length === 0 ? (
+              <div className="empty">
+                <h3>No talent profiles found</h3>
+                <p>
+                  {hireNiche !== 'all'
+                    ? 'No profiles are published in this niche yet. Try viewing all niches or request a custom shortlist below.'
+                    : 'Graduate profiles will appear here soon. You can still request a consultation below.'}
+                </p>
+                {hireNiche !== 'all' ? (
+                  <p style={{ marginTop: 16 }}>
+                    <button
+                      type="button"
+                      className="btn btn-line btn-sm"
+                      onClick={() => setHireNiche('all')}
+                    >
+                      Show all niches
+                    </button>
+                  </p>
+                ) : null}
+              </div>
+            ) : (
+              <div className="talent">
+                {filteredTalent.map((t) => {
+                  const extra = t.skills.length - 2;
+                  return (
+                    <div
+                      key={t.code}
+                      className="tcardx"
+                      tabIndex={0}
+                      role="button"
+                      aria-label={`View ${t.name}’s profile`}
+                      onClick={() => openTalentProfile(t.code)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          openTalentProfile(t.code);
+                        }
+                      }}
+                    >
+                      {t.photoUrl ? (
                           <div className="photo">
                             <img src={t.photoUrl} alt={t.name} loading="lazy" />
                           </div>
@@ -485,7 +513,8 @@ export default function HireTalentsPage() {
                       </div>
                     );
                   })}
-            </div>
+              </div>
+            )}
           </div>
         </div>
       </section>

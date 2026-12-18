@@ -1,9 +1,9 @@
-import { useMemo } from 'react';
-import { Link, Navigate, useParams } from 'react-router-dom';
-import { BLOG } from '@/shared/constants/academyData';
+import { useEffect, useMemo } from 'react';
+import { Link, useParams } from 'react-router-dom';
+import { ApiError } from '@/core/api';
 import { Icon } from '@/shared/components/ui/Icon';
 import { BlogCard, BlogCover } from '@/shared/components/ui/Illustrations';
-import { GlobalLoading } from '@/shared/components/ui/Loading';
+import { GlobalLoading, SectionError } from '@/shared/components/ui/Loading';
 import { useSite } from '@/shared/context/SiteContext';
 import {
   mapApiBlogDetailToPost,
@@ -13,29 +13,61 @@ import {
 
 export default function BlogPostPage() {
   const { slug } = useParams<{ slug: string }>();
-  const { startApplyNew } = useSite();
+  const { startApplyNew, siteName } = useSite();
 
-  const { data: apiDetail, isLoading: isDetailLoading } = useBlogPostDetailQuery(slug);
+  const {
+    data: apiDetail,
+    isLoading: isDetailLoading,
+    isError: isDetailError,
+    error: detailError,
+    refetch: refetchDetail,
+  } = useBlogPostDetailQuery(slug);
 
-  const staticPost = useMemo(() => BLOG.find((x) => x.slug === slug), [slug]);
   const b = useMemo(() => {
-    if (apiDetail) return mapApiBlogDetailToPost(apiDetail);
-    return staticPost;
-  }, [apiDetail, staticPost]);
+    if (!apiDetail) return undefined;
+    return mapApiBlogDetailToPost(apiDetail);
+  }, [apiDetail]);
+
+  useEffect(() => {
+    if (b?.t) {
+      document.title = `${b.t} | ${siteName}`;
+    }
+  }, [b?.t, siteName]);
 
   const more = useMemo(() => {
-    if (apiDetail?.related_posts && apiDetail.related_posts.length > 0) {
-      return apiDetail.related_posts.slice(0, 3).map(mapApiBlogSummaryToPost);
-    }
-    return BLOG.filter((x) => x.slug !== slug).slice(0, 3);
-  }, [apiDetail?.related_posts, slug]);
+    if (!apiDetail?.related_posts) return [];
+    return apiDetail.related_posts.slice(0, 3).map(mapApiBlogSummaryToPost);
+  }, [apiDetail?.related_posts]);
 
   if (isDetailLoading && !b) {
     return <GlobalLoading message="Loading article..." />;
   }
 
-  if (!b) {
-    return <Navigate to="/blog" replace />;
+  if (isDetailError || !b) {
+    const isNotFound = detailError instanceof ApiError && detailError.status === 404;
+    return (
+      <section className="sec">
+        <div className="wrap" style={{ maxWidth: 680 }}>
+          {isNotFound ? (
+            <div className="empty">
+              <h3>Article not found</h3>
+              <p>This article may have been moved or unpublished.</p>
+              <p style={{ marginTop: 18 }}>
+                <Link className="btn btn-brand btn-sm" to="/blog">
+                  Back to the blog
+                </Link>
+              </p>
+            </div>
+          ) : (
+            <SectionError
+              title="Couldn’t load article"
+              message="Please check your internet connection and try again."
+              onRetry={() => void refetchDetail()}
+            />
+          )}
+        </div>
+      </section>
+    );
   }
 
   return (
@@ -53,7 +85,7 @@ export default function BlogPostPage() {
             <div className="bmeta">
               <span className="pill ac">{b.cat}</span>
               <span>{b.read}</span>
-              <span>By {b.authorName || 'the TFN Academy team'}</span>
+              <span>By {b.authorName || `the ${siteName} team`}</span>
             </div>
             <h1>{b.t}</h1>
             <p className="lede">{b.ex}</p>
@@ -86,16 +118,18 @@ export default function BlogPostPage() {
         </div>
       </section>
 
-      <section className="sec-sm on-mist">
-        <div className="wrap">
-          <h2 style={{ fontSize: '1.9rem', marginBottom: 28 }}>Keep reading</h2>
-          <div className="blogs">
-            {more.map((post) => (
-              <BlogCard key={post.slug} post={post} />
-            ))}
+      {more.length > 0 ? (
+        <section className="sec-sm on-mist">
+          <div className="wrap">
+            <h2 style={{ fontSize: '1.9rem', marginBottom: 28 }}>Keep reading</h2>
+            <div className="blogs">
+              {more.map((post) => (
+                <BlogCard key={post.slug} post={post} />
+              ))}
+            </div>
           </div>
-        </div>
-      </section>
+        </section>
+      ) : null}
     </>
   );
 }

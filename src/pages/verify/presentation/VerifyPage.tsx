@@ -24,7 +24,7 @@ function formatStatus(status: string): string {
 }
 
 export default function VerifyPage() {
-  const { verifyAutoNum, setVerifyAutoNum } = useSite();
+  const { verifyAutoNum, setVerifyAutoNum, siteName, contactEmail } = useSite();
   const [num, setNum] = useState('');
   const [submittedNum, setSubmittedNum] = useState('');
   const [emptySubmitted, setEmptySubmitted] = useState(false);
@@ -81,7 +81,7 @@ export default function VerifyPage() {
             <Icon name="chevron-down" />
             <span>Verify certificate</span>
           </div>
-          <h1>Verify a TFN Academy certificate</h1>
+          <h1>Verify a {siteName} certificate</h1>
           <p className="lede">
             Employers, partners and learners can confirm a certificate is genuine by entering its
             certificate number.
@@ -178,7 +178,7 @@ export default function VerifyPage() {
                       </>
                     ) : null}
                     <dt>Issued by</dt>
-                    <dd>TFN Academy, a subsidiary of TFN Solutions</dd>
+                    <dd>{siteName}, a subsidiary of TFN Solutions</dd>
                     <dt>Status</dt>
                     <dd>{formatStatus(certificate.status)}</dd>
                   </dl>
@@ -226,7 +226,7 @@ export default function VerifyPage() {
             <div className="req">
               <Icon name="badge-check" />
               <div>
-                <b>Issued by TFN Academy</b>
+                <b>Issued by {siteName}</b>
                 <p>Every certificate carries a unique number linked to the learner’s record.</p>
               </div>
             </div>
@@ -242,8 +242,8 @@ export default function VerifyPage() {
               <div>
                 <b>Need more help?</b>
                 <p>
-                  Contact admissions at <a href="mailto:info@tfnacademy.ng">info@tfnacademy.ng</a>{' '}
-                  for anything we cannot confirm online.
+                  Contact admissions at <a href={`mailto:${contactEmail}`}>{contactEmail}</a> for
+                  anything we cannot confirm online.
                 </p>
               </div>
             </div>

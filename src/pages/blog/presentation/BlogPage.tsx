@@ -1,9 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { BLOG } from '@/shared/constants/academyData';
 import { Icon } from '@/shared/components/ui/Icon';
 import { BlogCard, BlogCover, CtaBand } from '@/shared/components/ui/Illustrations';
-import { BlogCardSkeleton, Spinner } from '@/shared/components/ui/Loading';
+import { BlogCardSkeleton, SectionError, Spinner } from '@/shared/components/ui/Loading';
 import {
   mapApiBlogSummaryToPost,
   useBlogCategoriesQuery,
@@ -27,6 +26,7 @@ export default function BlogPage() {
     isLoading: isPostsLoading,
     isFetching: isPostsFetching,
     isError: isPostsError,
+    refetch: refetchPosts,
   } = useBlogPostsQuery({
     category: blogCat !== 'all' ? blogCat : undefined,
     q: debouncedQ || undefined,
@@ -34,39 +34,20 @@ export default function BlogPage() {
   });
 
   const categories = useMemo<Array<[slug: string, name: string]>>(() => {
-    if (apiCategories && apiCategories.length > 0) {
-      return [
-        ['all', 'All articles'],
-        ...[...apiCategories]
-          .sort((a, b) => a.sort_order - b.sort_order)
-          .map((c): [string, string] => [c.slug, c.name]),
-      ];
-    }
     return [
       ['all', 'All articles'],
-      ...Array.from(new Set(BLOG.map((b) => b.cat))).map((c): [string, string] => [c, c]),
+      ...(apiCategories
+        ? [...apiCategories]
+            .sort((a, b) => a.sort_order - b.sort_order)
+            .map((c): [string, string] => [c.slug, c.name])
+        : []),
     ];
   }, [apiCategories]);
 
-  const q = bq.trim().toLowerCase();
-  const localFiltered = useMemo(
-    () =>
-      BLOG.filter(
-        (b) =>
-          (blogCat === 'all' ||
-            b.cat === blogCat ||
-            b.cat.toLowerCase().replace(/[^a-z0-9]+/g, '-') === blogCat) &&
-          (!q || (b.t + ' ' + b.ex + ' ' + b.cat).toLowerCase().includes(q)),
-      ),
-    [blogCat, q],
-  );
-
   const list = useMemo<BlogPost[]>(() => {
-    if (!isPostsError && apiPostsPage?.data) {
-      return apiPostsPage.data.map(mapApiBlogSummaryToPost);
-    }
-    return localFiltered;
-  }, [apiPostsPage, isPostsError, localFiltered]);
+    if (!apiPostsPage?.data) return [];
+    return apiPostsPage.data.map(mapApiBlogSummaryToPost);
+  }, [apiPostsPage]);
 
   const showFeatured = blogCat === 'all' && !debouncedQ && list.length > 0;
   const feat = showFeatured ? list[0] : null;
@@ -128,10 +109,20 @@ export default function BlogPage() {
                 <BlogCardSkeleton />
                 <BlogCardSkeleton />
               </div>
+            ) : isPostsError && !apiPostsPage ? (
+              <SectionError
+                title="Couldn’t load articles"
+                message="Please check your internet connection and try again."
+                onRetry={() => void refetchPosts()}
+              />
             ) : !list.length ? (
               <div className="empty">
                 <h3>No articles found</h3>
-                <p>Try a different category or search term.</p>
+                <p>
+                  {bq || blogCat !== 'all'
+                    ? 'Try a different category or search term.'
+                    : 'No blog posts have been published yet.'}
+                </p>
                 {bq || blogCat !== 'all' ? (
                   <p style={{ marginTop: 16 }}>
                     <button

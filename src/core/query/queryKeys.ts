@@ -5,6 +5,9 @@ export const queryKeys = {
   home: {
     aggregate: ['home', 'aggregate'] as const,
   },
+  settings: {
+    public: ['settings', 'public'] as const,
+  },
   programmes: {
     all: ['programmes'] as const,
     categories: () => [...queryKeys.programmes.all, 'categories'] as const,
@@ -69,5 +72,16 @@ export const queryKeys = {
     all: ['certificates'] as const,
     verify: (number: string) =>
       [...queryKeys.certificates.all, 'verify', number.trim().toUpperCase()] as const,
+  },
+  certifications: {
+    all: ['certifications'] as const,
+    list: (params?: Record<string, unknown>) =>
+      [...queryKeys.certifications.all, 'list', params ?? {}] as const,
+  },
+  videos: {
+    all: ['videos'] as const,
+    list: (params?: Record<string, unknown>) =>
+      [...queryKeys.videos.all, 'list', params ?? {}] as const,
+    detail: (id: string) => [...queryKeys.videos.all, 'detail', id] as const,
   },
 } as const;

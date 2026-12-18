@@ -1,11 +1,14 @@
 import { useMemo } from 'react';
 import { Link } from 'react-router-dom';
-import { COURSE_FEE, SCHOLS, SCHOL_PERKS, SCHOL_STEPS } from '@/shared/constants/academyData';
+import { OPEN_TYPES, SCHOL_PERKS, SCHOL_STEPS } from '@/shared/constants/academyData';
 import { Icon } from '@/shared/components/ui/Icon';
-import { OdTag, Photo } from '@/shared/components/ui/Illustrations';
-import { Skeleton } from '@/shared/components/ui/Loading';
+import { Photo } from '@/shared/components/ui/Illustrations';
+import { SectionError, Skeleton } from '@/shared/components/ui/Loading';
 import { useSite } from '@/shared/context/SiteContext';
 import { useScholarshipsQuery } from '@/hooks/queries';
+
+const isOpen = OPEN_TYPES.scholarship;
+const applyLabel = (openLabel: string) => (isOpen ? openLabel : 'Join the waitlist');
 
 const ngn = (n: number) => 'NGN ' + n.toLocaleString('en-NG');
 
@@ -22,41 +25,48 @@ interface DisplayScholarship {
 }
 
 export default function ScholarshipPage() {
-  const { startApplySchol } = useSite();
-  const { data: apiScholarships, isLoading: isScholLoading } = useScholarshipsQuery();
+  const { startApplySchol, courseFeeLabel, scholarshipDecisionDays } = useSite();
+  const {
+    data: apiScholarships,
+    isLoading: isScholLoading,
+    isError: isScholError,
+    refetch: refetchScholarships,
+  } = useScholarshipsQuery();
 
   const scholarships = useMemo<DisplayScholarship[]>(() => {
-    if (apiScholarships && apiScholarships.length > 0) {
-      return apiScholarships.map((s) => ({
+    if (!apiScholarships) return [];
+    return apiScholarships.map((s) => {
+      const feeNaira = Math.round((s.course_fee_kobo || 0) / 100);
+      const covNaira = Math.round((s.coverage_kobo || 0) / 100);
+      const balNaira = Math.round((s.balance_kobo || 0) / 100);
+      return {
         code: s.code,
         name: s.name,
         percent: s.percent,
         badge: s.badge,
         description: s.description,
         requirements: s.requirements || [],
-        coverage: s.coverage || ngn(Math.round((COURSE_FEE * s.percent) / 100)),
-        balance: s.balance || ngn(Math.max(0, COURSE_FEE - Math.round((COURSE_FEE * s.percent) / 100))),
-        courseFee: s.course_fee || ngn(COURSE_FEE),
-      }));
-    }
-
-    return SCHOLS.map((x) => {
-      const covers = Math.round((COURSE_FEE * x.pct) / 100);
-      return {
-        code: x.id,
-        name: x.n,
-        percent: x.pct,
-        badge: x.tag || null,
-        description: x.d,
-        requirements: x.req,
-        coverage: ngn(covers),
-        balance: ngn(Math.max(0, COURSE_FEE - covers)),
-        courseFee: ngn(COURSE_FEE),
+        coverage: s.coverage || (covNaira ? ngn(covNaira) : `${s.percent}%`),
+        balance: s.balance || (feeNaira ? ngn(balNaira) : '—'),
+        courseFee: s.course_fee || (feeNaira ? ngn(feeNaira) : ''),
       };
     });
   }, [apiScholarships]);
 
-  const standardCourseFee = scholarships[0]?.courseFee || ngn(COURSE_FEE);
+  const standardCourseFee = scholarships[0]?.courseFee || courseFeeLabel || '';
+
+  const scholSteps = useMemo(
+    () =>
+      SCHOL_STEPS.map(([title, desc]) =>
+        title === 'Decision'
+          ? ([
+              title,
+              `Receive your scholarship decision within ${scholarshipDecisionDays} working days.`,
+            ] as const)
+          : ([title, desc] as const),
+      ),
+    [scholarshipDecisionDays],
+  );
 
   return (
     <>
@@ -83,7 +93,7 @@ export default function ScholarshipPage() {
                 to="/apply"
                 onClick={() => startApplySchol('')}
               >
-                Apply for a scholarship <Icon name="arrow-right" className="arr" />
+                {applyLabel('Apply for a scholarship')} <Icon name="arrow-right" className="arr" />
               </Link>
               <a
                 className="btn btn-line"
@@ -96,9 +106,6 @@ export default function ScholarshipPage() {
               >
                 See scholarships
               </a>
-            </div>
-            <div className="review-only">
-              <OdTag id="OD-14" />
             </div>
           </div>
           <div className="spics">
@@ -126,84 +133,113 @@ export default function ScholarshipPage() {
           <div className="head">
             <h2>Available scholarships</h2>
             <p>
-              {scholarships.length} programmes designed for different backgrounds and career stages.
-              Every award is measured against the standard course fee of {standardCourseFee}.
+              {scholarships.length > 0
+                ? `${scholarships.length} programmes designed for different backgrounds and career stages.`
+                : 'Programmes designed for different backgrounds and career stages.'}
+              {standardCourseFee
+                ? ` Every award is measured against the standard course fee of ${standardCourseFee}.`
+                : ''}
             </p>
           </div>
-          <div className="sgrid">
-            {isScholLoading && !apiScholarships
-              ? Array.from({ length: 6 }).map((_, idx) => (
-                  <div key={idx} className="scard" style={{ pointerEvents: 'none' }}>
-                    <div className="sc-top" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <Skeleton width="76px" height="36px" radius="8px" />
-                      <Skeleton width="90px" height="20px" radius="999px" />
-                    </div>
-                    <div className="sc-body" style={{ display: 'grid', gap: 12 }}>
-                      <Skeleton width="75%" height="24px" radius="6px" />
-                      <Skeleton width="100%" height="14px" radius="4px" />
-                      <Skeleton width="85%" height="14px" radius="4px" />
-                      <Skeleton width="100%" height="44px" radius="10px" />
-                    </div>
-                  </div>
-                ))
-              : scholarships.map((x) => (
-                  <div key={x.code} className="scard">
-                    <div className="sc-top">
-                      <span className="sc-pct">{x.percent}%</span>
-                      <span className="sc-cov">
-                        {x.percent === 100 ? 'Full tuition' : 'Partial coverage'}
-                      </span>
-                    </div>
-                    <div className="sc-body">
-                      {x.badge ? (
-                        <span className="pill ac" style={{ alignSelf: 'flex-start' }}>
-                          {x.badge}
-                        </span>
-                      ) : null}
-                      <h3 className="sc-title">{x.name}</h3>
-                      <p className="muted">{x.description}</p>
-                      <div>
-                        <h5>Requirements</h5>
-                        <ul className="mini-list">
-                          {x.requirements.map((r) => (
-                            <li key={r}>
-                              <Icon name="check" />
-                              {r}
-                            </li>
-                          ))}
-                        </ul>
-                      </div>
-                      <div className="sc-cover">
-                        Covers <b>{x.coverage}</b> of the standard course fee
-                      </div>
-                      <Link
-                        className="btn btn-brand btn-sm"
-                        to="/apply"
-                        onClick={() => startApplySchol(x.code)}
-                      >
-                        Apply for this scholarship <Icon name="arrow-right" className="arr" />
-                      </Link>
-                    </div>
-                  </div>
-                ))}
 
-            <div className="scard help">
-              <div className="sc-body" style={{ justifyContent: 'center', height: '100%' }}>
-                <h3>Not sure which one fits?</h3>
-                <p>
-                  Start your application and choose the closest match. Our team will guide you if
-                  another award suits you better.
-                </p>
-                <Link
-                  className="btn btn-accent btn-sm"
-                  to="/apply"
-                  onClick={() => startApplySchol('')}
-                >
-                  Start my application <Icon name="arrow-right" className="arr" />
+          {isScholLoading && !apiScholarships ? (
+            <div className="sgrid">
+              {Array.from({ length: 6 }).map((_, idx) => (
+                <div key={idx} className="scard" style={{ pointerEvents: 'none' }}>
+                  <div
+                    className="sc-top"
+                    style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}
+                  >
+                    <Skeleton width="76px" height="36px" radius="8px" />
+                    <Skeleton width="90px" height="20px" radius="999px" />
+                  </div>
+                  <div className="sc-body" style={{ display: 'grid', gap: 12 }}>
+                    <Skeleton width="75%" height="24px" radius="6px" />
+                    <Skeleton width="100%" height="14px" radius="4px" />
+                    <Skeleton width="85%" height="14px" radius="4px" />
+                    <Skeleton width="100%" height="44px" radius="10px" />
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : isScholError && !apiScholarships ? (
+            <SectionError
+              title="Couldn’t load scholarships"
+              message="We couldn’t fetch active scholarships right now. Please check your connection and try again."
+              onRetry={() => void refetchScholarships()}
+            />
+          ) : scholarships.length === 0 ? (
+            <div className="empty">
+              <h3>No scholarships open right now</h3>
+              <p>Check back soon or contact admissions for upcoming scholarship cohorts.</p>
+              <p style={{ marginTop: 16 }}>
+                <Link className="btn btn-line btn-sm" to="/contact">
+                  Contact admissions
                 </Link>
+              </p>
+            </div>
+          ) : (
+            <div className="sgrid">
+              {scholarships.map((x) => (
+                <div key={x.code} className="scard">
+                  <div className="sc-top">
+                    <span className="sc-pct">{x.percent}%</span>
+                    <span className="sc-cov">
+                      {x.percent === 100 ? 'Full tuition' : 'Partial coverage'}
+                    </span>
+                  </div>
+                  <div className="sc-body">
+                    {x.badge ? (
+                      <span className="pill ac" style={{ alignSelf: 'flex-start' }}>
+                        {x.badge}
+                      </span>
+                    ) : null}
+                    <h3 className="sc-title">{x.name}</h3>
+                    <p className="muted">{x.description}</p>
+                    <div>
+                      <h5>Requirements</h5>
+                      <ul className="mini-list">
+                        {x.requirements.map((r) => (
+                          <li key={r}>
+                            <Icon name="check" />
+                            {r}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                    <div className="sc-cover">
+                      Covers <b>{x.coverage}</b> of the standard course fee
+                    </div>
+                    <Link
+                      className="btn btn-brand btn-sm"
+                      to="/apply"
+                      onClick={() => startApplySchol(x.code)}
+                    >
+                      {applyLabel('Apply for this scholarship')} <Icon name="arrow-right" className="arr" />
+                    </Link>
+                  </div>
+                </div>
+              ))}
+
+              <div className="scard help">
+                <div className="sc-body" style={{ justifyContent: 'center', height: '100%' }}>
+                  <h3>Not sure which one fits?</h3>
+                  <p>
+                    {isOpen
+                      ? 'Start your application and choose the closest match. Our team will guide you if another award suits you better.'
+                      : 'Join the waitlist and we’ll contact you when a place opens.'}
+                  </p>
+                  <Link
+                    className="btn btn-accent btn-sm"
+                    to="/apply"
+                    onClick={() => startApplySchol('')}
+                  >
+                    {applyLabel('Start my application')} <Icon name="arrow-right" className="arr" />
+                  </Link>
+                </div>
               </div>
             </div>
-          </div>
+          )}
         </div>
       </section>
 
@@ -214,7 +250,7 @@ export default function ScholarshipPage() {
             <p>A simple four-step process from application to decision.</p>
           </div>
           <div className="steps">
-            {SCHOL_STEPS.map(([h, p], i) => (
+            {scholSteps.map(([h, p], i) => (
               <div key={h} className="step">
                 <div className="n">{i + 1}</div>
                 <div>
@@ -246,7 +282,7 @@ export default function ScholarshipPage() {
                   to="/apply"
                   onClick={() => startApplySchol('')}
                 >
-                  Apply for a scholarship <Icon name="arrow-right" className="arr" />
+                  {applyLabel('Apply for a scholarship')} <Icon name="arrow-right" className="arr" />
                 </Link>
                 <Link className="btn btn-line-w" to="/contact">
                   Ask a question

@@ -4,10 +4,10 @@ import { Header } from '@/shared/components/layout/Header';
 import { Footer } from '@/shared/components/layout/Footer';
 import { Icon } from '@/shared/components/ui/Icon';
 import { Photo } from '@/shared/components/ui/Illustrations';
-import { BLOG, TALENT, WA_NUMBER, findTrack } from '@/shared/constants/academyData';
+import { PageErrorBoundary } from '@/shared/components/ui/PageErrorBoundary';
 import { useSite } from '@/shared/context/SiteContext';
 import { useTalentDetailQuery } from '@/hooks/queries';
-import { Spinner } from '@/shared/components/ui/Loading';
+import { SectionError, Spinner } from '@/shared/components/ui/Loading';
 
 const TITLES: Record<string, string> = {
   '/': 'Learn the skills the world is hiring for',
@@ -31,17 +31,19 @@ function Overlay() {
   const { pathname } = useLocation();
   const { panel, setPanel, profId, triggerConsult } = useSite();
 
-  const { data: apiTalent, isLoading: isTalentLoading } = useTalentDetailQuery(
-    panel === 'profile' ? profId : null,
-  );
+  const {
+    data: apiTalent,
+    isLoading: isTalentLoading,
+    isError: isTalentError,
+    refetch: refetchTalent,
+  } = useTalentDetailQuery(panel === 'profile' ? profId : null);
 
-  const localTalent = profId ? TALENT.find((x) => x.id === profId) : null;
   const talent = apiTalent
     ? {
         id: apiTalent.code,
         n: apiTalent.name,
-        s: apiTalent.programme?.slug || localTalent?.s || 'frontend',
-        p: localTalent?.p ?? 0,
+        s: apiTalent.programme?.slug || '',
+        p: 0,
         photoUrl: apiTalent.photo_url,
         role: apiTalent.role_title,
         skills: apiTalent.skills || [],
@@ -49,15 +51,11 @@ function Overlay() {
         bio: apiTalent.bio,
         proj: apiTalent.signature_project,
       }
-    : localTalent
-      ? { ...localTalent, photoUrl: null as string | null }
-      : null;
-
-  const talentProg = talent ? findTrack(talent.s) : null;
+    : null;
 
   return (
     <>
-      {panel === 'profile' && (talent || isTalentLoading) && (
+      {panel === 'profile' && Boolean(profId) && (
         <>
           <div className="scrim" onClick={() => setPanel(null)} />
           <aside
@@ -66,12 +64,32 @@ function Overlay() {
             aria-modal="true"
             aria-label={talent?.n || 'Talent profile'}
           >
-            {isTalentLoading && !talent ? (
+            {isTalentLoading ? (
               <div style={{ display: 'grid', placeItems: 'center', minHeight: 240, gap: 12 }}>
                 <Spinner size="md" variant="brand" label="Loading profile..." />
                 <span className="muted small">Loading talent profile...</span>
               </div>
-            ) : talent ? (
+            ) : isTalentError || !talent ? (
+              <div>
+                <div className="sheet-h">
+                  <h3>Talent profile</h3>
+                  <button
+                    type="button"
+                    className="iconbtn"
+                    onClick={() => setPanel(null)}
+                    aria-label="Close"
+                  >
+                    <Icon name="x" />
+                  </button>
+                </div>
+                <SectionError
+                  compact
+                  title="Could not load profile"
+                  message="We couldn’t load this graduate’s profile right now."
+                  onRetry={() => void refetchTalent()}
+                />
+              </div>
+            ) : (
               <>
                 <div className="sheet-h">
                   <h3>{talent.n}</h3>
@@ -117,20 +135,6 @@ function Overlay() {
                   </h4>
                   <p className="muted">{talent.proj}</p>
                 </div>
-                {talentProg && talentProg.certs.length > 0 ? (
-                  <div>
-                    <h4 style={{ fontFamily: 'var(--body)', fontSize: '.95rem', marginBottom: 8 }}>
-                      Certifications in training
-                    </h4>
-                    <div className="chips">
-                      {talentProg.certs.slice(0, 3).map((c) => (
-                        <span key={c} className="tag">
-                          {c}
-                        </span>
-                      ))}
-                    </div>
-                  </div>
-                ) : null}
                 <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
                   <button
                     type="button"
@@ -149,16 +153,18 @@ function Overlay() {
                   >
                     Request consultation
                   </button>
-                  <Link
-                    className="btn btn-line"
-                    to={`/programmes/${talent.s}`}
-                    onClick={() => setPanel(null)}
-                  >
-                    View programme
-                  </Link>
+                  {talent.s ? (
+                    <Link
+                      className="btn btn-line"
+                      to={`/programmes/${talent.s}`}
+                      onClick={() => setPanel(null)}
+                    >
+                      View programme
+                    </Link>
+                  ) : null}
                 </div>
               </>
-            ) : null}
+            )}
           </aside>
         </>
       )}
@@ -168,6 +174,7 @@ function Overlay() {
 
 export function MainLayout() {
   const { pathname } = useLocation();
+  const { siteName, whatsappNumber, isSettingsReady } = useSite();
   const progRef = useRef<HTMLDivElement>(null);
   const [showToTop, setShowToTop] = useState(false);
 
@@ -183,15 +190,13 @@ export function MainLayout() {
 
     let pageTitle = TITLES[pathname] || 'Learn the skills the world is hiring for';
     if (pathname.startsWith('/programmes/')) {
-      const slug = pathname.slice('/programmes/'.length);
-      const t = findTrack(slug);
-      if (t) pageTitle = t.short;
+      pageTitle = 'Programme';
     } else if (pathname.startsWith('/blog/')) {
-      const slug = pathname.slice('/blog/'.length);
-      const b = BLOG.find((x) => x.slug === slug);
-      if (b) pageTitle = b.t;
+      pageTitle = 'Article';
     }
-    document.title = `${pageTitle} | TFN Academy`;
+    if (isSettingsReady) {
+      document.title = `${pageTitle} | ${siteName}`;
+    }
 
     const timer = setTimeout(() => {
       const els = Array.from(
@@ -224,7 +229,7 @@ export function MainLayout() {
     }, 30);
 
     return () => clearTimeout(timer);
-  }, [pathname]);
+  }, [pathname, siteName, isSettingsReady]);
 
   useEffect(() => {
     let lastY = window.scrollY;
@@ -252,8 +257,8 @@ export function MainLayout() {
     return () => window.removeEventListener('scroll', onScroll);
   }, [pathname]);
 
-  const waHref = `https://wa.me/${WA_NUMBER}?text=${encodeURIComponent(
-    'Hello TFN Academy, I would like to know more about your programmes.',
+  const waHref = `https://wa.me/${whatsappNumber}?text=${encodeURIComponent(
+    `Hello ${siteName}, I would like to know more about your programmes.`,
   )}`;
 
   return (
@@ -263,7 +268,9 @@ export function MainLayout() {
         <Header />
       </div>
       <main id="main">
-        <Outlet />
+        <PageErrorBoundary resetKey={pathname}>
+          <Outlet />
+        </PageErrorBoundary>
       </main>
       <div id="footer">
         <Footer mcta={mcta} />

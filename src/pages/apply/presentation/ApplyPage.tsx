@@ -1,31 +1,27 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import PaystackPop from '@paystack/inline-js';
 import {
-  BANK,
-  COURSE_FEE,
   EMAIL_REGEX,
-  HUB_ADDRESS,
   NG_PHONE_REGEX,
-  PAY_WINDOW_MIN,
-  PROMOS,
-  SCHOLS,
-  SEATS,
   STATES,
-  TRACKS,
   WHATSAPP_LINK,
-  findCategory,
-  findTrack,
+  WHATSAPP_WAITLIST_LINK,
+  OPEN_TYPES,
+  type ApplicationKind,
 } from '@/shared/constants/academyData';
 import type { PromoCode, Scholarship } from '@/shared/types/academy';
 import { Icon } from '@/shared/components/ui/Icon';
 import { CustomDropdown } from '@/shared/components/ui/Illustrations';
-import { Spinner } from '@/shared/components/ui/Loading';
+import { SectionError, Skeleton, Spinner } from '@/shared/components/ui/Loading';
+import { MissingReferenceNotice, SupportContacts } from '@/shared/components/ui/SupportNotice';
 import { useSite } from '@/shared/context/SiteContext';
 import { useToast } from '@/shared/context/ToastContext';
 import {
   mapApiDetailToTrack,
+  mapApiSummaryToTrack,
   useInitiatePaymentMutation,
+  useJoinWaitlistMutation,
   useMarkTransferMadeMutation,
   usePaymentStatusQuery,
   useProgrammeCategoriesQuery,
@@ -41,6 +37,7 @@ import type {
   ApiApplicationPayload,
   ApiPaymentResponse,
   ApiPromoValidateResponse,
+  TrainingEnvironment,
 } from '@/core/api';
 
 const ngn = (n: number) => 'NGN ' + n.toLocaleString('en-NG');
@@ -59,7 +56,6 @@ const ymd = (d: Date) =>
 const covShort = (x: Scholarship) => x.pct + '%';
 const covLong = (x: Scholarship) =>
   x.pct === 100 ? 'Full tuition (100%)' : `Partial (${x.pct}%)`;
-const seatsOf = (slug: string) => SEATS[slug] ?? 10;
 
 function ageOf(dob: string): number | null {
   if (!dob) return null;
@@ -91,7 +87,7 @@ interface PayState {
 
 interface ApplyFormState {
   step: number;
-  type: 'paid' | 'scholarship';
+  type: ApplicationKind;
   schol: string;
   t: string;
   start: string;
@@ -108,30 +104,41 @@ interface ApplyFormState {
   edu: string;
   status: string;
   heard: string;
-  env: string;
+  env: TrainingEnvironment;
   motive: string;
   support: string;
   fin: string;
   cv: string;
+  cvFile: File | null;
   consent: boolean;
   prev: boolean;
   disc: ActiveDiscount | null;
   pay: PayState;
 }
 
+const ENV_LABELS: Record<TrainingEnvironment, string> = {
+  inperson: 'In-person, TFN Hub, Awka',
+  remote: 'Remote learning',
+};
+
 interface AppliedRecord extends ApplyFormState {
   ref: string;
   paymentRef?: string;
-  kind: 'paid' | 'scholarship';
+  kind: ApplicationKind;
   method?: string;
   paidAt?: string;
   amount?: number;
   discount?: number;
+  courseFeeNaira?: number;
+  progShort?: string;
+  progTools?: string;
+  scholName?: string;
+  scholPct?: number;
 }
 
 const freshApply = (): ApplyFormState => ({
   step: 1,
-  type: 'paid',
+  type: OPEN_TYPES.paid ? 'paid' : 'waitlist',
   schol: '',
   t: '',
   start: '',
@@ -153,28 +160,31 @@ const freshApply = (): ApplyFormState => ({
   support: '',
   fin: '',
   cv: '',
+  cvFile: null,
   consent: false,
   prev: true,
   disc: null,
   pay: { method: '', deadline: 0, state: 'idle', ref: '' },
 });
 
-function receiptHTML(a: AppliedRecord) {
-  const t = findTrack(a.t);
-  const sc = a.kind === 'scholarship' ? SCHOLS.find((x) => x.id === a.schol) : undefined;
+function receiptHTML(
+  a: AppliedRecord,
+  opts: { siteName: string; hubAddress: string; decisionDays: number },
+) {
   const paid = a.kind === 'paid';
+  const feeNaira = a.courseFeeNaira || 0;
   const rows: Array<[string, string]> = [
-    ['Reference', a.ref],
+    ...(a.ref ? ([['Reference', a.ref]] as Array<[string, string]>) : []),
     ['Date', a.paidAt || new Date().toLocaleString('en-GB')],
     ['Applicant', a.name],
     ['Email', a.email],
     ['Phone', a.phone],
-    ['Programme', t?.short || ''],
+    ['Programme', a.progShort || a.t],
     ...(a.start ? ([['Starting point', a.start]] as Array<[string, string]>) : []),
     ['Training', 'In-person, TFN Hub, Awka'],
     ...(paid
       ? ([
-          ['Course fee', ngn(COURSE_FEE)],
+          ...(feeNaira ? ([['Course fee', ngn(feeNaira)]] as Array<[string, string]>) : []),
           ...(a.discount && a.disc
             ? ([['Discount (' + a.disc.code + ')', '-' + ngn(a.discount)]] as Array<
                 [string, string]
@@ -185,21 +195,31 @@ function receiptHTML(a: AppliedRecord) {
           ['Status', 'Paid and confirmed'],
         ] as Array<[string, string]>)
       : ([
-          ['Scholarship', sc?.n || ''],
+          ['Scholarship', a.scholName || a.schol],
           [
             'Coverage if awarded',
-            sc ? `${covShort(sc)} (${ngn(Math.round((COURSE_FEE * sc.pct) / 100))})` : '',
+            a.scholPct !== undefined
+              ? `${a.scholPct}%${feeNaira ? ` (${ngn(Math.round((feeNaira * a.scholPct) / 100))})` : ''}`
+              : '',
           ],
           ['Status', 'Application received'],
         ] as Array<[string, string]>)),
   ];
 
-  return `<!doctype html><html lang="en"><meta charset="utf-8"><title>${paid ? 'Payment receipt' : 'Application receipt'} ${esc(a.ref)}</title><style>body{font:16px/1.6 system-ui,sans-serif;max-width:680px;margin:40px auto;padding:0 20px;color:#0B1230}h1{margin:0}small{color:#5C668A}table{width:100%;border-collapse:collapse;margin-top:24px}td{padding:10px 8px;border-bottom:1px solid #E3E7F2}td:first-child{color:#5C668A;width:42%}.b{display:inline-block;margin-top:14px;padding:6px 14px;border-radius:99px;background:#FFE9D6;font-weight:700}</style><body><h1>TFN Academy</h1><small>A subsidiary of TFN Solutions</small><h2>${paid ? 'Payment receipt' : 'Scholarship application receipt'}</h2><span class="b">${esc(a.ref)}</span><table>${rows.map(([k, v]) => `<tr><td>${esc(k)}</td><td><b>${esc(v)}</b></td></tr>`).join('')}</table><p style="margin-top:28px"><small>${paid ? 'Join your cohort community using the WhatsApp link sent with this receipt. Admissions will share your onboarding details.' : 'We will contact you about the online aptitude test. You will receive a decision within 5 working days.'}<br>Office B31, 4th Floor, Awka Trade Centre Complex, Plot 71 Emeka Anyaoku Boulevard, Aroma Junction, 420110, Awka.</small></p></body></html>`;
+  return `<!doctype html><html lang="en"><meta charset="utf-8"><title>${paid ? 'Payment receipt' : 'Application receipt'} ${esc(a.ref)}</title><style>body{font:16px/1.6 system-ui,sans-serif;max-width:680px;margin:40px auto;padding:0 20px;color:#0B1230}h1{margin:0}small{color:#5C668A}table{width:100%;border-collapse:collapse;margin-top:24px}td{padding:10px 8px;border-bottom:1px solid #E3E7F2}td:first-child{color:#5C668A;width:42%}.b{display:inline-block;margin-top:14px;padding:6px 14px;border-radius:99px;background:#FFE9D6;font-weight:700}</style><body><h1>${esc(opts.siteName)}</h1><small>A subsidiary of TFN Solutions</small><h2>${paid ? 'Payment receipt' : 'Scholarship application receipt'}</h2>${a.ref ? `<span class="b">${esc(a.ref)}</span>` : ''}<table>${rows.map(([k, v]) => `<tr><td>${esc(k)}</td><td><b>${esc(v)}</b></td></tr>`).join('')}</table><p style="margin-top:28px"><small>${paid ? 'Admissions will share your onboarding details.' : `We will contact you about the online aptitude test. You will receive a decision within ${opts.decisionDays} working days.`}<br>${esc(opts.hubAddress)}.</small></p></body></html>`;
 }
 
 export default function ApplyPage() {
   const { showToast } = useToast();
-  const { applyPreset } = useSite();
+  const {
+    applyPreset,
+    siteName,
+    hubAddress,
+    courseFeeLabel,
+    courseFeeNaira,
+    paymentWindowMinutes,
+    scholarshipDecisionDays,
+  } = useSite();
 
   const [A, setA] = useState<ApplyFormState>(freshApply);
   const [err, setErr] = useState<Record<string, string>>({});
@@ -212,14 +232,26 @@ export default function ApplyPage() {
   const [promoData, setPromoData] = useState<ApiPromoValidateResponse | null>(null);
   const [isFetchingReceipt, setIsFetchingReceipt] = useState(false);
 
-  const { data: apiProgrammesPage } = useProgrammesQuery({ per_page: 50 });
+  const {
+    data: apiProgrammesPage,
+    isLoading: isProgsLoading,
+    isError: isProgsError,
+    refetch: refetchProgs,
+  } = useProgrammesQuery({ per_page: 100 });
   const { data: apiCategories } = useProgrammeCategoriesQuery();
-  const { data: apiScholarships } = useScholarshipsQuery();
+  const {
+    data: apiScholarships,
+    isLoading: isScholsLoading,
+    isError: isScholsError,
+    refetch: refetchSchols,
+  } = useScholarshipsQuery();
   const { data: apiProgDetail } = useProgrammeDetailQuery(A.t || undefined);
   const {
     mutateAsync: submitApplication,
-    isPending: isSubmitting,
+    isPending: isSubmittingApplication,
   } = useSubmitApplicationMutation();
+  const { mutateAsync: joinWaitlist, isPending: isJoiningWaitlist } = useJoinWaitlistMutation();
+  const isSubmitting = isSubmittingApplication || isJoiningWaitlist;
   const {
     mutateAsync: validatePromo,
     isPending: isValidatingPromo,
@@ -247,7 +279,7 @@ export default function ApplyPage() {
   });
 
   const liveSeatsMap = useMemo(() => {
-    const map: Record<string, number> = { ...SEATS };
+    const map: Record<string, number> = {};
     if (apiProgrammesPage?.data) {
       for (const p of apiProgrammesPage.data) {
         map[p.slug] = p.seats_available;
@@ -257,48 +289,64 @@ export default function ApplyPage() {
   }, [apiProgrammesPage?.data]);
 
   const liveSchols = useMemo<Scholarship[]>(() => {
-    if (apiScholarships && apiScholarships.length > 0) {
-      return apiScholarships.map((s) => ({
-        id: s.code,
-        n: s.name,
-        pct: s.percent,
-        ic: s.icon || 'award',
-        tag: s.badge || undefined,
-        d: s.description,
-        req: s.requirements || [],
-        ask: s.applicant_prompt || '',
-        fin: Boolean(s.requires_financial_circumstances),
-        rule:
-          s.eligibility_rule?.type === 'gender'
-            ? 'female'
-            : s.eligibility_rule?.type === 'age_range'
-              ? 'age1830'
-              : s.eligibility_rule?.type === 'max_age_exclusive'
-                ? 'minor'
-                : undefined,
-      }));
-    }
-    return SCHOLS;
+    if (!apiScholarships) return [];
+    return apiScholarships.map((s) => ({
+      id: s.code,
+      n: s.name,
+      pct: s.percent,
+      ic: s.icon || 'award',
+      tag: s.badge || undefined,
+      d: s.description,
+      req: s.requirements || [],
+      ask: s.applicant_prompt || '',
+      fin: Boolean(s.requires_financial_circumstances),
+      rule:
+        s.eligibility_rule?.type === 'gender'
+          ? 'female'
+          : s.eligibility_rule?.type === 'age_range'
+            ? 'age1830'
+            : s.eligibility_rule?.type === 'max_age_exclusive'
+              ? 'minor'
+              : undefined,
+    }));
   }, [apiScholarships]);
 
+  const handledPresetKey = useRef(0);
   useEffect(() => {
-    if (applyPreset.key > 0) {
-      setApplied(null);
-      setErr({});
-      setPromoText('');
-      setPromoErr('');
-      const base = freshApply();
-      if (applyPreset.type === 'scholarship') {
-        base.type = 'scholarship';
-        base.schol = applyPreset.schol || '';
-      } else if (applyPreset.t) {
-        const tr = findTrack(applyPreset.t);
-        base.t = applyPreset.t;
-        base.start = tr && tr.levels.length === 1 ? 'Beginner' : '';
+    if (applyPreset.key <= 0) return;
+    const presetProg = applyPreset.type === 'scholarship' ? '' : applyPreset.t || '';
+    const summary = apiProgrammesPage?.data?.find((p) => p.slug === presetProg);
+    const presetStart =
+      freshApply().type !== 'waitlist' && summary && (summary.level_kinds?.length || 0) <= 1
+        ? 'Beginner'
+        : '';
+
+    // Reset once per click on an apply link. Later programme refreshes must not
+    // wipe what the applicant has typed, only fill in a missing starting point.
+    if (handledPresetKey.current === applyPreset.key) {
+      if (presetStart) {
+        setA((prev) =>
+          prev.t === presetProg && !prev.start ? { ...prev, start: presetStart } : prev,
+        );
       }
-      setA(base);
+      return;
     }
-  }, [applyPreset]);
+    handledPresetKey.current = applyPreset.key;
+
+    setApplied(null);
+    setErr({});
+    setPromoText('');
+    setPromoErr('');
+    const base = freshApply();
+    if (applyPreset.type === 'scholarship' && OPEN_TYPES.scholarship) {
+      base.type = 'scholarship';
+      base.schol = applyPreset.schol || '';
+    } else if (presetProg) {
+      base.t = presetProg;
+      base.start = presetStart;
+    }
+    setA(base);
+  }, [applyPreset, apiProgrammesPage?.data]);
 
   useEffect(() => {
     if (
@@ -332,25 +380,40 @@ export default function ApplyPage() {
     });
   };
 
+  const baseCourseFeeNaira =
+    apiProgDetail?.slug === A.t && typeof apiProgDetail?.fee_kobo === 'number'
+      ? Math.round(apiProgDetail.fee_kobo / 100)
+      : (courseFeeNaira ?? 0);
+
   const discountOf = (state: ApplyFormState) => {
     const d = state.disc;
-    if (!d) return 0;
-    return d.pct ? Math.round((COURSE_FEE * d.pct) / 100) : Math.min(d.flat || 0, COURSE_FEE);
+    if (!d || !baseCourseFeeNaira) return 0;
+    return d.pct
+      ? Math.round((baseCourseFeeNaira * d.pct) / 100)
+      : Math.min(d.flat || 0, baseCourseFeeNaira);
   };
-  const payDue = (state: ApplyFormState) => Math.max(0, COURSE_FEE - discountOf(state));
+  const payDue = (state: ApplyFormState) => Math.max(0, baseCourseFeeNaira - discountOf(state));
+
+  const t = useMemo(() => {
+    if (apiProgDetail && apiProgDetail.slug === A.t) {
+      return mapApiDetailToTrack(apiProgDetail);
+    }
+    const summary = apiProgrammesPage?.data?.find((p) => p.slug === A.t);
+    return summary ? mapApiSummaryToTrack(summary) : undefined;
+  }, [apiProgDetail, apiProgrammesPage?.data, A.t]);
+
+  // The waitlist always asks; other types only when the programme has two stages.
+  const asksStart = A.type === 'waitlist' || t?.levels.length === 2;
 
   const validateStep = (step: number): boolean => {
     const e: Record<string, string> = {};
-    const sc = A.type === 'scholarship' ? SCHOLS.find((x) => x.id === A.schol) : undefined;
+    const sc = A.type === 'scholarship' ? liveSchols.find((x) => x.id === A.schol) : undefined;
     const a = ageOf(A.dob);
-    const t = A.t ? findTrack(A.t) : undefined;
 
     if (step === 1) {
       if (A.type === 'scholarship' && !A.schol) e.schol = 'Choose a scholarship to continue.';
       if (!A.t) e.t = 'Choose a programme to continue.';
-      else if (t && t.levels.length === 2 && !A.start) {
-        e.start = 'Tell us where you’re starting from.';
-      }
+      if (asksStart && !A.start) e.start = 'Tell us where you’re starting from.';
     }
     if (step === 2) {
       if (A.name.trim().split(/\s+/).length < 2) e.name = 'Enter your first and last name.';
@@ -368,9 +431,12 @@ export default function ApplyPage() {
         e.wa = 'Enter a Nigerian WhatsApp number, or leave blank to use your phone.';
       }
       if (!A.state) e.state = 'Choose one option.';
-      if (!A.address.trim()) e.address = 'Enter your home address or city.';
-      if (!A.edu) e.edu = 'Choose one option.';
-      if (!A.status) e.status = 'Choose one option.';
+      // The waitlist form doesn't ask for a home address, education or current status.
+      if (A.type !== 'waitlist') {
+        if (!A.address.trim()) e.address = 'Enter your home address or city.';
+        if (!A.edu) e.edu = 'Choose one option.';
+        if (!A.status) e.status = 'Choose one option.';
+      }
 
       if (a !== null && a < 18) {
         if (A.guardian.trim().split(/\s+/).length < 2) {
@@ -399,6 +465,9 @@ export default function ApplyPage() {
         if (sc.rule === 'minor' && a !== null && a >= 18 && !e.dob) {
           e.dob = 'The Young Innovators Bursary is for children and teenagers under 18.';
         }
+        if (A.cvFile && A.cvFile.size > 5 * 1024 * 1024) {
+          e.cv = 'Supporting document must be 5 MB or smaller.';
+        }
       }
 
       if (!A.consent) e.consent = 'Tick the box so we can process your application.';
@@ -420,6 +489,46 @@ export default function ApplyPage() {
     }, 20);
   };
 
+  const showSubmitError = (error: unknown, fallback: string) => {
+    const apiErr = error as { message?: string; status?: number; errors?: Record<string, string[]> };
+    if (apiErr?.errors && Object.keys(apiErr.errors).length > 0) {
+      const fieldMap: Record<string, string> = {
+        programme_slug: 't',
+        starting_point: 'start',
+        scholarship_code: 'schol',
+        whatsapp: 'wa',
+        education_level: 'edu',
+        current_status: 'status',
+        heard_about: 'heard',
+        environment: 'env',
+        motivation: 'motive',
+        supporting_info: 'support',
+        supporting_details: 'support',
+        financial_circumstances: 'fin',
+        document: 'cv',
+        guardian_name: 'guardian',
+        guardian_phone: 'gphone',
+      };
+      const mapped: Record<string, string> = {};
+      for (const [k, msgs] of Object.entries(apiErr.errors)) {
+        if (msgs && msgs.length > 0) {
+          mapped[fieldMap[k] || k] = msgs[0];
+        }
+      }
+      setErr(mapped);
+      const step1Fields = ['t', 'start', 'schol'];
+      if (Object.keys(mapped).some((k) => step1Fields.includes(k))) {
+        setA((prev) => ({ ...prev, step: 1 }));
+      } else if (Object.keys(mapped).every((k) => k === 'env')) {
+        setA((prev) => ({ ...prev, step: 3 }));
+      } else {
+        setA((prev) => ({ ...prev, step: 2 }));
+      }
+      focusFirstError();
+    }
+    showToast(apiErr?.message || fallback);
+  };
+
   const handleNext = async () => {
     if (isSubmitting) return;
     if (!validateStep(A.step)) {
@@ -431,6 +540,43 @@ export default function ApplyPage() {
       const isMinorApplicant = applicantAge !== null && applicantAge < 18;
       const cleanPhone = A.phone.replace(/[\s-]/g, '');
       const cleanWa = (A.wa.trim() || A.phone).replace(/[\s-]/g, '');
+
+      if (A.type === 'waitlist') {
+        try {
+          const res = await joinWaitlist({
+            programme_slug: A.t,
+            starting_point: A.start,
+            name: A.name.trim(),
+            gender: A.gender,
+            dob: A.dob,
+            email: A.email.trim(),
+            phone: cleanPhone,
+            whatsapp: cleanWa,
+            state: A.state,
+            ...(A.heard ? { heard_about: A.heard } : {}),
+            environment: A.env,
+            consent: A.consent,
+            ...(isMinorApplicant
+              ? {
+                  guardian_name: A.guardian.trim(),
+                  guardian_phone: A.gphone.replace(/[\s-]/g, ''),
+                }
+              : {}),
+          });
+          setApplied({
+            ...A,
+            ref: res?.reference || '',
+            kind: 'waitlist',
+            progShort: t?.short || A.t,
+          });
+          setA(freshApply());
+          window.scrollTo(0, 0);
+          showToast('You’re on the waitlist');
+        } catch (error: unknown) {
+          showSubmitError(error, 'Could not join the waitlist. Please try again.');
+        }
+        return;
+      }
 
       const payload: ApiApplicationPayload = {
         type: A.type,
@@ -453,9 +599,9 @@ export default function ApplyPage() {
           ? {
               scholarship_code: A.schol || null,
               motivation: A.motive.trim(),
-              supporting_details: A.support.trim(),
+              supporting_info: A.support.trim(),
               ...(A.fin.trim() ? { financial_circumstances: A.fin.trim() } : {}),
-              ...(A.cv.trim() ? { portfolio_url: A.cv.trim() } : {}),
+              ...(A.cvFile ? { document: A.cvFile } : {}),
             }
           : {}),
         ...(isMinorApplicant
@@ -473,15 +619,23 @@ export default function ApplyPage() {
           res?.ref ||
           res?.admission_number ||
           res?.id ||
-          (A.type === 'scholarship'
-            ? 'SCH-' + String(Math.floor(10000 + Math.random() * 90000))
-            : 'TFN-' + String(Math.floor(10000 + Math.random() * 90000)));
+          '';
 
         if (A.type === 'scholarship') {
+          const matchedSchol = liveSchols.find((x) => x.id === A.schol);
+          const feeNaira =
+            typeof res?.course_fee_kobo === 'number'
+              ? Math.round(res.course_fee_kobo / 100)
+              : baseCourseFeeNaira;
           const rec: AppliedRecord = {
             ...A,
             ref: serverRef,
             kind: 'scholarship',
+            courseFeeNaira: feeNaira,
+            progShort: t?.short || A.t,
+            progTools: t?.tools || '',
+            scholName: matchedSchol?.n,
+            scholPct: matchedSchol?.pct,
           };
           setApplied(rec);
           setApplicationRef('');
@@ -501,42 +655,10 @@ export default function ApplyPage() {
             pay: { method: '', deadline: 0, state: 'idle', ref: serverRef },
           }));
           window.scrollTo(0, 0);
-          showToast('Application saved — proceed to payment');
+          showToast(serverRef ? 'Application saved — proceed to payment' : 'Application received');
         }
       } catch (error: unknown) {
-        const apiErr = error as { message?: string; status?: number; errors?: Record<string, string[]> };
-        if (apiErr?.errors && Object.keys(apiErr.errors).length > 0) {
-          const fieldMap: Record<string, string> = {
-            programme_slug: 't',
-            starting_point: 'start',
-            scholarship_code: 'schol',
-            whatsapp: 'wa',
-            education_level: 'edu',
-            current_status: 'status',
-            heard_about: 'heard',
-            environment: 'env',
-            motivation: 'motive',
-            supporting_details: 'support',
-            financial_circumstances: 'fin',
-            guardian_name: 'guardian',
-            guardian_phone: 'gphone',
-          };
-          const mapped: Record<string, string> = {};
-          for (const [k, msgs] of Object.entries(apiErr.errors)) {
-            if (msgs && msgs.length > 0) {
-              mapped[fieldMap[k] || k] = msgs[0];
-            }
-          }
-          setErr(mapped);
-          const step1Fields = ['t', 'start', 'schol'];
-          if (Object.keys(mapped).some((k) => step1Fields.includes(k))) {
-            setA((prev) => ({ ...prev, step: 1 }));
-          } else {
-            setA((prev) => ({ ...prev, step: 2 }));
-          }
-          focusFirstError();
-        }
-        showToast(apiErr?.message || 'Could not submit application. Please try again.');
+        showSubmitError(error, 'Could not submit application. Please try again.');
       }
       return;
     }
@@ -571,7 +693,8 @@ export default function ApplyPage() {
         paymentRes?.application_reference ||
         applicationRef ||
         form.pay.ref ||
-        'TFN-' + String(Math.floor(10000 + Math.random() * 90000)),
+        paymentRes?.reference ||
+        '',
       paymentRef: paymentRes?.reference || activePayment?.reference,
       kind: 'paid',
       method,
@@ -580,6 +703,12 @@ export default function ApplyPage() {
         : new Date().toLocaleString('en-GB'),
       amount: paidAmount,
       discount: paidDiscount,
+      courseFeeNaira:
+        paymentRes && typeof paymentRes.fee_kobo === 'number'
+          ? Math.round(paymentRes.fee_kobo / 100)
+          : baseCourseFeeNaira,
+      progShort: t?.short || form.t,
+      progTools: t?.tools || '',
     });
     sessionStorage.removeItem('tfn_pending_payment');
     setApplicationRef('');
@@ -693,21 +822,27 @@ export default function ApplyPage() {
       }
     }
     const el = document.createElement('a');
-    el.href = URL.createObjectURL(new Blob([receiptHTML(applied)], { type: 'text/html' }));
-    el.download = `TFN-Academy-receipt-${applied.ref}.html`;
+    el.href = URL.createObjectURL(
+      new Blob(
+        [
+          receiptHTML(applied, {
+            siteName,
+            hubAddress,
+            decisionDays: scholarshipDecisionDays,
+          }),
+        ],
+        { type: 'text/html' },
+      ),
+    );
+    el.download = applied.ref
+      ? `TFN-Academy-receipt-${applied.ref}.html`
+      : 'TFN-Academy-receipt.html';
     document.body.appendChild(el);
     el.click();
     el.remove();
     setTimeout(() => URL.revokeObjectURL(el.href), 2000);
     showToast('Receipt downloaded');
   };
-
-  const t = useMemo(() => {
-    if (apiProgDetail && apiProgDetail.slug === A.t) {
-      return mapApiDetailToTrack(apiProgDetail);
-    }
-    return A.t ? findTrack(A.t) : undefined;
-  }, [apiProgDetail, A.t]);
 
   const categoryNameMap = useMemo(() => {
     const map: Record<string, string> = {};
@@ -720,37 +855,124 @@ export default function ApplyPage() {
   }, [apiCategories]);
 
   const progOptsSeats = useMemo(() => {
-    if (apiProgrammesPage?.data && apiProgrammesPage.data.length > 0) {
-      return apiProgrammesPage.data.map((p) => {
-        const seats = p.seats_available;
-        return {
-          v: p.slug,
-          l: p.short_name,
-          ic: p.icon || 'blocks',
-          g: categoryNameMap[p.category] || findCategory(p.category)?.name || p.category,
-          r: `${seats} seats left`,
-          rc: seats < 8 ? 'low' : '',
-        };
-      });
-    }
-    return TRACKS.map((tr) => {
-      const seats = liveSeatsMap[tr.slug] ?? seatsOf(tr.slug);
+    if (!apiProgrammesPage?.data) return [];
+    return apiProgrammesPage.data.map((p) => {
+      const seats = p.seats_available;
       return {
-        v: tr.slug,
-        l: tr.short,
-        ic: tr.ic,
-        g: categoryNameMap[tr.cat] || findCategory(tr.cat)?.name,
+        v: p.slug,
+        l: p.short_name,
+        ic: p.icon || 'blocks',
+        g: categoryNameMap[p.category] || p.category,
         r: `${seats} seats left`,
         rc: seats < 8 ? 'low' : '',
       };
     });
-  }, [apiProgrammesPage?.data, categoryNameMap, liveSeatsMap]);
+  }, [apiProgrammesPage?.data, categoryNameMap]);
 
   if (applied) {
-    const t = findTrack(applied.t) || TRACKS[0];
+    const appliedShort = applied.progShort || t?.short || applied.t;
+    const appliedTools = applied.progTools || t?.tools || '';
     const sc =
-      applied.kind === 'scholarship' ? SCHOLS.find((x) => x.id === applied.schol) : undefined;
+      applied.kind === 'scholarship'
+        ? liveSchols.find((x) => x.id === applied.schol)
+        : undefined;
+    const scholName = applied.scholName || sc?.n || 'scholarship';
+    const scholPct = applied.scholPct ?? sc?.pct ?? 0;
+    const appliedFee = applied.courseFeeNaira || 0;
     const first = applied.name.split(' ')[0];
+
+    if (applied.kind === 'waitlist') {
+      return (
+        <section className="sec">
+          <div className="wrap" style={{ maxWidth: 820 }}>
+            <div className="panel">
+              <div className="okmark">
+                <Icon name="check" />
+              </div>
+              <h2 style={{ fontSize: '2.3rem' }}>You’re on the waitlist</h2>
+              <p className="muted">
+                Thank you, {first}. We’ve added you to the waitlist for {appliedShort}.
+              </p>
+              {WHATSAPP_WAITLIST_LINK ? (
+                <div className="wa">
+                  <span className="wa-ic">
+                    <Icon name="message-circle" />
+                  </span>
+                  <div>
+                    <b>Join our WhatsApp community</b>
+                    <p>Connect with others and stay updated while you wait.</p>
+                  </div>
+                  <a
+                    className="btn btn-accent"
+                    href={WHATSAPP_WAITLIST_LINK}
+                    target="_blank"
+                    rel="noopener"
+                  >
+                    Join WhatsApp community
+                  </a>
+                </div>
+              ) : null}
+              <dl className="summary" style={{ marginTop: 22 }}>
+                {applied.ref ? (
+                  <div>
+                    <dt>Reference</dt>
+                    <dd>{applied.ref}</dd>
+                    <span />
+                  </div>
+                ) : null}
+                <div>
+                  <dt>Programme</dt>
+                  <dd>{appliedShort}</dd>
+                  <span />
+                </div>
+                <div>
+                  <dt>Training environment</dt>
+                  <dd>{ENV_LABELS[applied.env]}</dd>
+                  <span />
+                </div>
+              </dl>
+              <h3 style={{ marginTop: 32 }}>What happens next</h3>
+              <div className="next">
+                <div>
+                  <i>1</i>
+                  <span>
+                    <b>We contact you when a place opens</b>
+                    <br />
+                    <span className="muted">
+                      Admissions will reach you on {applied.wa || applied.phone} or {applied.email}.
+                    </span>
+                  </span>
+                </div>
+                <div>
+                  <i>2</i>
+                  <span>
+                    <b>You decide whether to enrol</b>
+                    <br />
+                    <span className="muted">There is nothing to pay while you wait.</span>
+                  </span>
+                </div>
+              </div>
+              <div className="wnav">
+                <Link className="btn btn-line" to={`/programmes/${applied.t}`}>
+                  Back to {appliedShort}
+                </Link>
+                <button
+                  type="button"
+                  className="btn btn-brand"
+                  onClick={() => {
+                    setApplied(null);
+                    setA(freshApply());
+                    window.scrollTo(0, 0);
+                  }}
+                >
+                  Start another application
+                </button>
+              </div>
+            </div>
+          </div>
+        </section>
+      );
+    }
 
     if (applied.kind === 'paid') {
       return (
@@ -762,54 +984,60 @@ export default function ApplyPage() {
               </div>
               <h2 style={{ fontSize: '2.3rem' }}>Payment confirmed</h2>
               <p className="muted">
-                Welcome to TFN Academy, {first}. Your seat for {t.short} is secured.
+                Welcome to {siteName}, {first}. Your seat for {appliedShort} is secured.
               </p>
-              <div className="ref">
-                <Icon name="flag" />
-                <span>{applied.ref}</span>
-                <button
-                  type="button"
-                  className="iconbtn sm"
-                  aria-label="Copy admission number"
-                  title="Copy admission number"
-                  onClick={() => {
-                    (navigator.clipboard
-                      ? navigator.clipboard.writeText(applied.ref)
-                      : Promise.reject()
-                    ).then(
-                      () => showToast('Admission number copied'),
-                      () => showToast('Copy not available. Please copy it manually.'),
-                    );
-                  }}
-                >
-                  <Icon name="copy" />
-                </button>
-              </div>
-              <div className="wa">
-                <span className="wa-ic">
-                  <Icon name="message-circle" />
-                </span>
-                <div>
-                  <b>Join your cohort community</b>
-                  <p>
-                    Connect with your classmates and instructors in the current cohort WhatsApp
-                    group.
-                  </p>
+              {applied.ref ? (
+                <div className="ref">
+                  <Icon name="flag" />
+                  <span>{applied.ref}</span>
+                  <button
+                    type="button"
+                    className="iconbtn sm"
+                    aria-label="Copy admission number"
+                    title="Copy admission number"
+                    onClick={() => {
+                      (navigator.clipboard
+                        ? navigator.clipboard.writeText(applied.ref)
+                        : Promise.reject()
+                      ).then(
+                        () => showToast('Admission number copied'),
+                        () => showToast('Copy not available. Please copy it manually.'),
+                      );
+                    }}
+                  >
+                    <Icon name="copy" />
+                  </button>
                 </div>
-                <a
-                  className="btn btn-accent"
-                  href={WHATSAPP_LINK}
-                  target="_blank"
-                  rel="noopener"
-                >
-                  Join WhatsApp community
-                </a>
-              </div>
+              ) : (
+                <MissingReferenceNotice subject="payment" />
+              )}
+              {WHATSAPP_LINK ? (
+                <div className="wa">
+                  <span className="wa-ic">
+                    <Icon name="message-circle" />
+                  </span>
+                  <div>
+                    <b>Join your cohort community</b>
+                    <p>
+                      Connect with your classmates and instructors in the current cohort WhatsApp
+                      group.
+                    </p>
+                  </div>
+                  <a
+                    className="btn btn-accent"
+                    href={WHATSAPP_LINK}
+                    target="_blank"
+                    rel="noopener"
+                  >
+                    Join WhatsApp community
+                  </a>
+                </div>
+              ) : null}
 
               <dl className="summary" style={{ marginTop: 22 }}>
                 <div>
                   <dt>Programme</dt>
-                  <dd>{t.short}</dd>
+                  <dd>{appliedShort}</dd>
                   <span />
                 </div>
                 {applied.discount && applied.disc ? (
@@ -843,16 +1071,18 @@ export default function ApplyPage() {
 
               <h3 style={{ marginTop: 32 }}>What happens next</h3>
               <div className="next">
+                {WHATSAPP_LINK ? (
+                  <div>
+                    <i>1</i>
+                    <span>
+                      <b>Join the WhatsApp community</b>
+                      <br />
+                      <span className="muted">Use the button above to meet your cohort.</span>
+                    </span>
+                  </div>
+                ) : null}
                 <div>
-                  <i>1</i>
-                  <span>
-                    <b>Join the WhatsApp community</b>
-                    <br />
-                    <span className="muted">Use the button above to meet your cohort.</span>
-                  </span>
-                </div>
-                <div>
-                  <i>2</i>
+                  <i>{WHATSAPP_LINK ? 2 : 1}</i>
                   <span>
                     <b>Admissions shares your onboarding details</b>
                     <br />
@@ -862,14 +1092,16 @@ export default function ApplyPage() {
                     </span>
                   </span>
                 </div>
-                <div>
-                  <i>3</i>
-                  <span>
-                    <b>Get set up</b>
-                    <br />
-                    <span className="muted">Install your programme’s tools: {t.tools}</span>
-                  </span>
-                </div>
+                {appliedTools ? (
+                  <div>
+                    <i>{WHATSAPP_LINK ? 3 : 2}</i>
+                    <span>
+                      <b>Get set up</b>
+                      <br />
+                      <span className="muted">Install your programme’s tools: {appliedTools}</span>
+                    </span>
+                  </div>
+                ) : null}
               </div>
 
               <div className="wnav">
@@ -878,8 +1110,8 @@ export default function ApplyPage() {
                   Download receipt
                 </button>
                 <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-                  <Link className="btn btn-line" to={`/programmes/${t.slug}`}>
-                    Back to {t.short}
+                  <Link className="btn btn-line" to={`/programmes/${applied.t}`}>
+                    Back to {appliedShort}
                   </Link>
                   <button
                     type="button"
@@ -900,7 +1132,7 @@ export default function ApplyPage() {
       );
     }
 
-    const cov = sc ? Math.round((COURSE_FEE * sc.pct) / 100) : 0;
+    const cov = appliedFee ? Math.round((appliedFee * scholPct) / 100) : 0;
     return (
       <section className="sec">
         <div className="wrap" style={{ maxWidth: 820 }}>
@@ -910,30 +1142,34 @@ export default function ApplyPage() {
             </div>
             <h2 style={{ fontSize: '2.3rem' }}>Application received</h2>
             <p className="muted">
-              Thank you, {first}. We have your {sc?.n} application for {t.short}, and we will get in
-              touch soon.
+              Thank you, {first}. We have your {scholName} application for {appliedShort}, and we
+              will get in touch soon.
             </p>
-            <div className="ref">
-              <Icon name="flag" />
-              <span>{applied.ref}</span>
-              <button
-                type="button"
-                className="iconbtn sm"
-                aria-label="Copy admission number"
-                title="Copy admission number"
-                onClick={() => {
-                  (navigator.clipboard
-                    ? navigator.clipboard.writeText(applied.ref)
-                    : Promise.reject()
-                  ).then(
-                    () => showToast('Admission number copied'),
-                    () => showToast('Copy not available. Please copy it manually.'),
-                  );
-                }}
-              >
-                <Icon name="copy" />
-              </button>
-            </div>
+            {applied.ref ? (
+              <div className="ref">
+                <Icon name="flag" />
+                <span>{applied.ref}</span>
+                <button
+                  type="button"
+                  className="iconbtn sm"
+                  aria-label="Copy admission number"
+                  title="Copy admission number"
+                  onClick={() => {
+                    (navigator.clipboard
+                      ? navigator.clipboard.writeText(applied.ref)
+                      : Promise.reject()
+                    ).then(
+                      () => showToast('Admission number copied'),
+                      () => showToast('Copy not available. Please copy it manually.'),
+                    );
+                  }}
+                >
+                  <Icon name="copy" />
+                </button>
+              </div>
+            ) : (
+              <MissingReferenceNotice subject="application" />
+            )}
             <div className="callout" style={{ marginTop: 22 }}>
               <Icon name="download" />
               <span>
@@ -969,11 +1205,11 @@ export default function ApplyPage() {
               <div>
                 <i>3</i>
                 <span>
-                  <b>Decision within 5 working days</b>
+                  <b>Decision within {scholarshipDecisionDays} working days</b>
                   <br />
                   <span className="muted">
-                    If awarded, {sc?.n} covers {sc ? covShort(sc) : ''} ({ngn(cov)}). The balance of{' '}
-                    {ngn(COURSE_FEE - cov)} is paid online or by bank transfer.
+                    If awarded, {scholName} covers {scholPct}%
+                    {appliedFee ? ` (${ngn(cov)}). The balance of ${ngn(Math.max(0, appliedFee - cov))} is paid online or by bank transfer.` : '.'}
                   </span>
                 </span>
               </div>
@@ -1001,25 +1237,27 @@ export default function ApplyPage() {
   }
 
   const st =
-    A.type === 'scholarship'
-      ? ['Course', 'Your details', 'Environment', 'Review']
-      : ['Course', 'Your details', 'Environment', 'Review', 'Payment'];
+    A.type === 'paid'
+      ? ['Course', 'Your details', 'Environment', 'Review', 'Payment']
+      : ['Course', 'Your details', 'Environment', 'Review'];
   const pct = Math.round((A.step / st.length) * 100);
   const selectedSeats = t
     ? apiProgDetail?.slug === t.slug && apiProgDetail.seats_available !== undefined
       ? apiProgDetail.seats_available
-      : (liveSeatsMap[t.slug] ?? seatsOf(t.slug))
+      : (liveSeatsMap[t.slug] ?? 0)
     : 0;
   const liveFeeNaira =
     apiProgDetail?.slug === A.t && typeof apiProgDetail?.fee_kobo === 'number'
       ? Math.round(apiProgDetail.fee_kobo / 100)
-      : null;
+      : courseFeeNaira;
+  // Payment needs the server's application reference; without one we ask the applicant to contact us.
+  const hasPayRef = Boolean(applicationRef || A.pay.ref);
   const selectedFeeLabel =
     apiProgDetail?.slug === A.t && apiProgDetail?.fee
       ? apiProgDetail.fee
       : liveFeeNaira !== null
         ? ngn(liveFeeNaira)
-        : '—';
+        : courseFeeLabel || '—';
   const sc = A.type === 'scholarship' ? liveSchols.find((x) => x.id === A.schol) : undefined;
   const age = ageOf(A.dob);
   const minor = age !== null && age < 18;
@@ -1028,7 +1266,9 @@ export default function ApplyPage() {
     A.step === 4
       ? A.type === 'scholarship'
         ? 'Submit application'
-        : 'Continue to payment'
+        : A.type === 'waitlist'
+          ? 'Apply for waitlist'
+          : 'Continue to payment'
       : 'Continue';
 
   const liveDiscountNaira =
@@ -1066,40 +1306,32 @@ export default function ApplyPage() {
     }
 
     const appRef = applicationRef || A.pay.ref;
-    if (appRef) {
-      try {
-        const res = await validatePromo({
-          code,
-          application_reference: appRef,
-        });
-        setPromoData(res);
-        setA((prev) => ({
-          ...prev,
-          disc: {
-            code: res.code,
-            label: res.label,
-            pct: res.type === 'percent' ? res.value : undefined,
-            flat: res.type !== 'percent' ? Math.round(res.discount_kobo / 100) : undefined,
-          },
-        }));
-        setPromoErr('');
-        setPromoText('');
-        showToast(`${res.code} applied: ${res.label}`);
-      } catch (error: unknown) {
-        const apiErr = error as { message?: string };
-        setPromoErr(apiErr?.message || 'That code isn’t valid or has expired.');
-      }
+    if (!appRef) {
+      setPromoErr('Please submit your application details first before applying a discount code.');
       return;
     }
 
-    const p = PROMOS[code];
-    if (!p) {
-      setPromoErr('That code isn’t valid or has expired.');
-    } else {
-      setA((prev) => ({ ...prev, disc: { code, ...p } }));
+    try {
+      const res = await validatePromo({
+        code,
+        application_reference: appRef,
+      });
+      setPromoData(res);
+      setA((prev) => ({
+        ...prev,
+        disc: {
+          code: res.code,
+          label: res.label,
+          pct: res.type === 'percent' ? res.value : undefined,
+          flat: res.type !== 'percent' ? Math.round(res.discount_kobo / 100) : undefined,
+        },
+      }));
       setPromoErr('');
       setPromoText('');
-      showToast(`${code} applied: ${p.label}`);
+      showToast(`${res.code} applied: ${res.label}`);
+    } catch (error: unknown) {
+      const apiErr = error as { message?: string };
+      setPromoErr(apiErr?.message || 'That code isn’t valid or has expired.');
     }
   };
 
@@ -1128,7 +1360,7 @@ export default function ApplyPage() {
       setActivePayment(res);
       const deadline = res.expires_at
         ? new Date(res.expires_at).getTime()
-        : Date.now() + (res.seconds_remaining ?? PAY_WINDOW_MIN * 60) * 1000;
+        : Date.now() + (res.seconds_remaining ?? paymentWindowMinutes * 60) * 1000;
       setNowMs(Date.now());
       setA((prev) => ({
         ...prev,
@@ -1271,7 +1503,7 @@ export default function ApplyPage() {
 
   return (
     <>
-      <section className="phead" style={{ paddingBottom: 32 }}>
+      <section className="phead" style={{ paddingTop: 28, paddingBottom: 32 }}>
         <div className="wrap">
           <div className="crumbs">
             <Link to="/">Home</Link>
@@ -1279,7 +1511,11 @@ export default function ApplyPage() {
             <span>Apply</span>
           </div>
           <h1 style={{ maxWidth: 'none' }}>
-            {A.type === 'scholarship' ? 'Apply for a scholarship' : 'Apply to TFN Academy'}
+            {A.type === 'scholarship'
+              ? 'Apply for a scholarship'
+              : A.type === 'waitlist'
+                ? 'Apply for the waitlist'
+                : `Apply to ${siteName}`}
           </h1>
         </div>
       </section>
@@ -1311,19 +1547,24 @@ export default function ApplyPage() {
               </div>
             </div>
 
-            <div className="panel">
+            <div className="panel plain">
               {A.step === 1 && (
                 <>
                   <h2>Choose your course</h2>
                   <p className="muted">
                     Tell us how you’d like to apply, then pick your programme.
                   </p>
-                  <div className="opts g2">
+                  <div className="opts g3">
                     {(
                       [
                         [
+                          'waitlist',
+                          'Apply for waitlist',
+                          'Join the list and we’ll contact you when a place opens.',
+                        ],
+                        [
                           'paid',
-                          'Enrol and pay',
+                          'Enrol',
                           'Choose a programme and pay the standard course fee to secure your seat.',
                         ],
                         [
@@ -1336,12 +1577,15 @@ export default function ApplyPage() {
                       <button
                         key={k}
                         type="button"
-                        className={`opt ${A.type === k ? 'on' : ''}`.trim()}
+                        disabled={!OPEN_TYPES[k]}
+                        className={`opt ${A.type === k ? 'on' : ''} ${OPEN_TYPES[k] ? '' : 'disabled'}`.trim()}
                         onClick={() => {
                           setA((prev) => ({
                             ...prev,
                             type: k,
-                            schol: k === 'paid' ? '' : prev.schol,
+                            schol: k === 'scholarship' ? prev.schol : '',
+                            // Remote is only open to the waitlist, so never carry it to other types.
+                            env: k === 'waitlist' ? prev.env : 'inperson',
                           }));
                           setErr({});
                         }}
@@ -1350,7 +1594,13 @@ export default function ApplyPage() {
                           <b>{h}</b>
                           <span>{s}</span>
                         </span>
-                        <span className="rad">{A.type === k ? <Icon name="check" /> : null}</span>
+                        {OPEN_TYPES[k] ? (
+                          <span className="rad">
+                            {A.type === k ? <Icon name="check" /> : null}
+                          </span>
+                        ) : (
+                          <span className="pill">Closed</span>
+                        )}
                       </button>
                     ))}
                   </div>
@@ -1358,27 +1608,40 @@ export default function ApplyPage() {
                   {A.type === 'scholarship' ? (
                     <>
                       <div style={{ marginTop: 24 }}>
-                        <div className={`fld ${err.schol ? 'err' : ''}`.trim()}>
-                          <label htmlFor="dd-apply.schol">Scholarship</label>
-                          <CustomDropdown
-                            id="apply.schol"
-                            value={A.schol}
-                            onChange={(v) => updateField('schol', v)}
-                            options={liveSchols.map((x) => ({
-                              v: x.id,
-                              l: x.n,
-                              ic: x.ic,
-                              r: covShort(x),
-                            }))}
-                            placeholder="Choose a scholarship"
+                        {isScholsError && !apiScholarships ? (
+                          <SectionError
+                            compact
+                            title="Couldn’t load scholarships"
+                            message="Please check your connection and try again."
+                            onRetry={() => void refetchSchols()}
                           />
-                          {err.schol ? (
-                            <span className="emsg">
-                              <Icon name="circle-alert" />
-                              {err.schol}
-                            </span>
-                          ) : null}
-                        </div>
+                        ) : (
+                          <div className={`fld ${err.schol ? 'err' : ''}`.trim()}>
+                            <label htmlFor="dd-apply.schol">Scholarship</label>
+                            {isScholsLoading && !apiScholarships ? (
+                              <Skeleton height="48px" radius="12px" />
+                            ) : (
+                              <CustomDropdown
+                                id="apply.schol"
+                                value={A.schol}
+                                onChange={(v) => updateField('schol', v)}
+                                options={liveSchols.map((x) => ({
+                                  v: x.id,
+                                  l: x.n,
+                                  ic: x.ic,
+                                  r: covShort(x),
+                                }))}
+                                placeholder="Choose a scholarship"
+                              />
+                            )}
+                            {err.schol ? (
+                              <span className="emsg">
+                                <Icon name="circle-alert" />
+                                {err.schol}
+                              </span>
+                            ) : null}
+                          </div>
+                        )}
                       </div>
                       {sc ? (
                         <div className="callout" style={{ marginTop: 14 }}>
@@ -1395,36 +1658,59 @@ export default function ApplyPage() {
                   ) : null}
 
                   <div style={{ marginTop: 24 }}>
-                    <div className={`fld ${err.t ? 'err' : ''}`.trim()}>
-                      <label htmlFor="dd-apply.t">Programme</label>
-                      <CustomDropdown
-                        id="apply.t"
-                        value={A.t}
-                        onChange={(v) => {
-                          const chosen = findTrack(v);
-                          setA((prev) => ({
-                            ...prev,
-                            t: v,
-                            start: chosen && chosen.levels.length === 1 ? 'Beginner' : '',
-                            prev: true,
-                          }));
-                          setErr((prev) => {
-                            const next = { ...prev };
-                            delete next.t;
-                            delete next.start;
-                            return next;
-                          });
-                        }}
-                        options={progOptsSeats}
-                        placeholder="Select a programme"
+                    {isProgsError && !apiProgrammesPage ? (
+                      <SectionError
+                        compact
+                        title="Couldn’t load programmes"
+                        message="Please check your connection and try again."
+                        onRetry={() => void refetchProgs()}
                       />
-                      {err.t ? (
-                        <span className="emsg">
-                          <Icon name="circle-alert" />
-                          {err.t}
-                        </span>
-                      ) : null}
-                    </div>
+                    ) : (
+                      <div className={`fld ${err.t ? 'err' : ''}`.trim()}>
+                        <label htmlFor="dd-apply.t">Programme</label>
+                        {isProgsLoading && !apiProgrammesPage ? (
+                          <Skeleton height="48px" radius="12px" />
+                        ) : (
+                          <CustomDropdown
+                            id="apply.t"
+                            value={A.t}
+                            onChange={(v) => {
+                              const chosen = apiProgrammesPage?.data?.find((p) => p.slug === v);
+                              setA((prev) => ({
+                                ...prev,
+                                t: v,
+                                start:
+                                  prev.type === 'waitlist'
+                                    ? prev.start
+                                    : chosen && (chosen.level_kinds?.length || 0) <= 1
+                                      ? 'Beginner'
+                                      : '',
+                                prev: true,
+                              }));
+                              setErr((prev) => {
+                                const next = { ...prev };
+                                delete next.t;
+                                delete next.start;
+                                return next;
+                              });
+                            }}
+                            options={
+                              A.type === 'waitlist'
+                                ? progOptsSeats.map((o) => ({ ...o, r: undefined }))
+                                : progOptsSeats
+                            }
+                            placeholder="Select a programme"
+                            searchPlaceholder="Search programmes"
+                          />
+                        )}
+                        {err.t ? (
+                          <span className="emsg">
+                            <Icon name="circle-alert" />
+                            {err.t}
+                          </span>
+                        ) : null}
+                      </div>
+                    )}
                   </div>
 
                   {t ? (
@@ -1447,48 +1733,58 @@ export default function ApplyPage() {
                         <div className="bi">
                           <div className="pv">
                             <div className="chips">
-                              <span
-                                className={`pill ${selectedSeats < 8 ? 'ac' : ''}`.trim()}
-                              >
-                                <Icon name="users" />
-                                {selectedSeats} seats available
-                                {selectedSeats < 8 ? ', filling fast' : ''}
-                              </span>
+                              {A.type !== 'waitlist' ? (
+                                <span
+                                  className={`pill ${selectedSeats < 8 ? 'ac' : ''}`.trim()}
+                                >
+                                  <Icon name="users" />
+                                  {selectedSeats} seats available
+                                  {selectedSeats < 8 ? ', filling fast' : ''}
+                                </span>
+                              ) : null}
                               <span className="pill">
                                 {t.levels.length === 2
                                   ? 'Beginner and Advanced stages'
                                   : 'One complete course'}
                               </span>
-                              <span className="pill ac">{t.certs.length} certifications</span>
-                              <span className="pill">In-person</span>
+                              {t.certs.length > 0 ? (
+                                <span className="pill ac">{t.certs.length} certifications</span>
+                              ) : null}
+                              <span className="pill">
+                                {A.type === 'waitlist' ? 'In-person or remote' : 'In-person'}
+                              </span>
                             </div>
-                            <div>
-                              <h5>What you’ll cover</h5>
-                              <ol>
-                                {t.levels[0].mods
-                                  .filter(
-                                    (m) =>
-                                      !/^capstone/i.test(m.n) && !/^certification/i.test(m.n),
-                                  )
-                                  .slice(0, 5)
-                                  .map((m) => (
-                                    <li key={m.n}>{m.n}</li>
-                                  ))}
-                              </ol>
-                            </div>
-                            <div>
-                              <h5>Certifications</h5>
-                              <div className="chips">
-                                {t.certs.slice(0, 3).map((c) => (
-                                  <span key={c} className="tag">
-                                    {c}
-                                  </span>
-                                ))}
-                                {t.certs.length > 3 ? (
-                                  <span className="tag">+{t.certs.length - 3} more</span>
-                                ) : null}
+                            {t.levels[0]?.mods?.length ? (
+                              <div>
+                                <h5>What you’ll cover</h5>
+                                <ol>
+                                  {t.levels[0].mods
+                                    .filter(
+                                      (m) =>
+                                        !/^capstone/i.test(m.n) && !/^certification/i.test(m.n),
+                                    )
+                                    .slice(0, 5)
+                                    .map((m) => (
+                                      <li key={m.n}>{m.n}</li>
+                                    ))}
+                                </ol>
                               </div>
-                            </div>
+                            ) : null}
+                            {t.certs.length > 0 ? (
+                              <div>
+                                <h5>Certifications</h5>
+                                <div className="chips">
+                                  {t.certs.slice(0, 3).map((c) => (
+                                    <span key={c} className="tag">
+                                      {c}
+                                    </span>
+                                  ))}
+                                  {t.certs.length > 3 ? (
+                                    <span className="tag">+{t.certs.length - 3} more</span>
+                                  ) : null}
+                                </div>
+                              </div>
+                            ) : null}
                             <div>
                               <Link className="tlink" to={`/programmes/${t.slug}`}>
                                 Read the full programme <Icon name="arrow-right" />
@@ -1500,7 +1796,7 @@ export default function ApplyPage() {
                     </div>
                   ) : null}
 
-                  {t && t.levels.length === 2 ? (
+                  {asksStart ? (
                     <>
                       <div className="sub">Where are you starting from?</div>
                       {err.start ? (
@@ -1542,12 +1838,28 @@ export default function ApplyPage() {
 
                   <div className="callout" style={{ marginTop: 24 }}>
                     <Icon name="info" />
-                    <span>
-                      <b>Standard course fee: {selectedFeeLabel}</b> for every programme.{' '}
-                      {A.type === 'paid'
-                        ? 'You will pay after reviewing your application.'
-                        : 'Scholarships cover part or all of this fee.'}
-                    </span>
+                    {A.type === 'waitlist' ? (
+                      <span>
+                        <b>No payment is needed to join the waitlist.</b> We’ll contact you when a
+                        place opens.
+                      </span>
+                    ) : (
+                      <span>
+                        {t ? (
+                          <b>
+                            Course fee for {t.short}: {selectedFeeLabel}.
+                          </b>
+                        ) : (
+                          <>
+                            <b>Standard course fee: {selectedFeeLabel}.</b> Some programmes may be
+                            priced differently.
+                          </>
+                        )}{' '}
+                        {A.type === 'paid'
+                          ? 'You will pay after reviewing your application.'
+                          : 'Scholarships cover part or all of this fee.'}
+                      </span>
+                    )}
                   </div>
                 </>
               )}
@@ -1746,78 +2058,83 @@ export default function ApplyPage() {
                       </div>
                     </div>
 
-                    <div className={`fld ${err.address ? 'err' : ''}`.trim()}>
-                      <label htmlFor="apply-address">Home address or city</label>
-                      <input
-                        className="inp"
-                        id="apply-address"
-                        type="text"
-                        placeholder="Street, town or city"
-                        autoComplete="street-address"
-                        value={A.address}
-                        onChange={(e) => updateField('address', e.target.value)}
-                      />
-                      {err.address ? (
-                        <span className="emsg">
-                          <Icon name="circle-alert" />
-                          {err.address}
-                        </span>
-                      ) : null}
-                    </div>
+                    {A.type !== 'waitlist' ? (
+                      <>
+                        <div className={`fld ${err.address ? 'err' : ''}`.trim()}>
+                          <label htmlFor="apply-address">Home address or city</label>
+                          <input
+                            className="inp"
+                            id="apply-address"
+                            type="text"
+                            placeholder="Street, town or city"
+                            autoComplete="street-address"
+                            value={A.address}
+                            onChange={(e) => updateField('address', e.target.value)}
+                          />
+                          {err.address ? (
+                            <span className="emsg">
+                              <Icon name="circle-alert" />
+                              {err.address}
+                            </span>
+                          ) : null}
+                        </div>
 
-                    <div className="sub" style={{ margin: '6px 0 0' }}>
-                      Background
-                    </div>
+                        <div className="sub" style={{ margin: '6px 0 0' }}>
+                          Background
+                        </div>
 
-                    <div className="f2">
-                      <div className={`fld ${err.edu ? 'err' : ''}`.trim()}>
-                        <label htmlFor="dd-apply.edu">Education level</label>
-                        <CustomDropdown
-                          id="apply.edu"
-                          value={A.edu}
-                          onChange={(v) => updateField('edu', v)}
-                          options={[
-                            'Primary or secondary school student',
-                            'SSCE holder',
-                            'ND or HND',
-                            'University student',
-                            'University graduate',
-                            'Postgraduate',
-                            'Other',
-                          ].map((v) => ({ v, l: v }))}
-                          placeholder="Choose one"
-                        />
-                        {err.edu ? (
-                          <span className="emsg">
-                            <Icon name="circle-alert" />
-                            {err.edu}
-                          </span>
-                        ) : null}
-                      </div>
+                        <div className="f2">
+                          <div className={`fld ${err.edu ? 'err' : ''}`.trim()}>
+                            <label htmlFor="dd-apply.edu">Education level</label>
+                            <CustomDropdown
+                              id="apply.edu"
+                              value={A.edu}
+                              onChange={(v) => updateField('edu', v)}
+                              options={[
+                                'Primary or secondary school student',
+                                'SSCE holder',
+                                'ND or HND',
+                                'University student',
+                                'University graduate',
+                                'Postgraduate',
+                                'Other',
+                              ].map((v) => ({ v, l: v }))}
+                              placeholder="Choose one"
+                            />
+                            {err.edu ? (
+                              <span className="emsg">
+                                <Icon name="circle-alert" />
+                                {err.edu}
+                              </span>
+                            ) : null}
+                          </div>
 
-                      <div className={`fld ${err.status ? 'err' : ''}`.trim()}>
-                        <label htmlFor="dd-apply.status">What are you doing now?</label>
-                        <CustomDropdown
-                          id="apply.status"
-                          value={A.status}
-                          onChange={(v) => updateField('status', v)}
-                          options={[
-                            'In school or university',
-                            'Graduate, looking for work',
-                            'Working full-time',
-                            'Self-employed or running a business',
-                            'Something else',
-                          ].map((v) => ({ v, l: v }))}
-                          placeholder="Choose one"
-                        />
-                        {err.status ? (
-                          <span className="emsg">
-                            <Icon name="circle-alert" />
-                            {err.status}
-                          </span>
-                        ) : null}
-                      </div>
-                    </div>
+                          <div className={`fld ${err.status ? 'err' : ''}`.trim()}>
+                            <label htmlFor="dd-apply.status">What are you doing now?</label>
+                            <CustomDropdown
+                              id="apply.status"
+                              value={A.status}
+                              onChange={(v) => updateField('status', v)}
+                              options={[
+                                'In school or university',
+                                'Graduate, looking for work',
+                                'Working full-time',
+                                'Self-employed or running a business',
+                                'Something else',
+                              ].map((v) => ({ v, l: v }))}
+                              placeholder="Choose one"
+                            />
+                            {err.status ? (
+                              <span className="emsg">
+                                <Icon name="circle-alert" />
+                                {err.status}
+                              </span>
+                            ) : null}
+                          </div>
+                        </div>
+
+                      </>
+                    ) : null}
 
                     <div className="fld">
                       <label htmlFor="dd-apply.heard">How did you hear about us?</label>
@@ -1905,24 +2222,40 @@ export default function ApplyPage() {
                           </div>
                         ) : null}
 
-                        <div className="fld">
+                        <div className={`fld ${err.cv ? 'err' : ''}`.trim()}>
                           <label>
                             Supporting documents <span className="muted">(optional)</span>
                           </label>
                           <label className="upload">
                             <Icon name="file-up" />
                             <span id="cvname-apply">
-                              {A.cv || 'Choose a file (PDF, Word or image)'}
+                              {A.cv || 'Choose a file (PDF, Word or image, max 5 MB)'}
                             </span>
                             <input
                               type="file"
-                              accept=".pdf,.doc,.docx,image/*"
+                              accept=".pdf,.doc,.docx,.jpg,.jpeg,.png,.webp,image/*"
                               onChange={(e) => {
-                                const f = e.target.files?.[0];
-                                updateField('cv', f ? f.name : '');
+                                const f = e.target.files?.[0] || null;
+                                setA((prev) => ({
+                                  ...prev,
+                                  cv: f ? f.name : '',
+                                  cvFile: f,
+                                }));
+                                setErr((prev) => {
+                                  if (!prev.cv) return prev;
+                                  const next = { ...prev };
+                                  delete next.cv;
+                                  return next;
+                                });
                               }}
                             />
                           </label>
+                          {err.cv ? (
+                            <span className="emsg">
+                              <Icon name="circle-alert" />
+                              {err.cv}
+                            </span>
+                          ) : null}
                         </div>
                       </>
                     ) : null}
@@ -1938,8 +2271,8 @@ export default function ApplyPage() {
                       />
                       <span>
                         <b>
-                          I confirm the information I have given is accurate and agree that TFN
-                          Academy can store and use it to manage my application.
+                          I confirm the information I have given is accurate and agree that{' '}
+                          {siteName} can store and use it to manage my application.
                         </b>
                         <span>We only use it to contact you about your application.</span>
                       </span>
@@ -1972,33 +2305,61 @@ export default function ApplyPage() {
                         {A.env === 'inperson' ? <Icon name="check" /> : null}
                       </span>
                     </button>
-                    <button
-                      type="button"
-                      className="opt disabled"
-                      aria-disabled="true"
-                      onClick={() =>
-                        showToast('Remote learning is coming soon. Please choose in-person.')
-                      }
-                    >
-                      <span>
-                        <b>Remote learning</b>
-                        <span>Online and virtual classes</span>
-                      </span>
-                      <span className="pill ac">Coming soon</span>
-                    </button>
+                    {A.type === 'waitlist' ? (
+                      <button
+                        type="button"
+                        className={`opt ${A.env === 'remote' ? 'on' : ''}`.trim()}
+                        onClick={() => updateField('env', 'remote')}
+                      >
+                        <span>
+                          <b>Remote learning</b>
+                          <span>Online and virtual classes</span>
+                        </span>
+                        <span className="rad">
+                          {A.env === 'remote' ? <Icon name="check" /> : null}
+                        </span>
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        className="opt disabled"
+                        aria-disabled="true"
+                        onClick={() =>
+                          showToast('Remote learning is coming soon. Please choose in-person.')
+                        }
+                      >
+                        <span>
+                          <b>Remote learning</b>
+                          <span>Online and virtual classes</span>
+                        </span>
+                        <span className="pill ac">Coming soon</span>
+                      </button>
+                    )}
                   </div>
-                  <div className="sub">Training location</div>
-                  <div className="loc">
-                    <Icon name="map-pin" />
-                    <div>
-                      <b>TFN Hub, Awka</b>
-                      <span className="small muted">{HUB_ADDRESS}</span>
-                    </div>
-                  </div>
-                  <p className="small muted" style={{ marginTop: 14 }}>
-                    Remote learning is not yet open for applications. Your place will be in-person
-                    at our Awka location.
-                  </p>
+                  {err.env ? (
+                    <span className="emsg" style={{ marginTop: 12 }}>
+                      <Icon name="circle-alert" />
+                      {err.env}
+                    </span>
+                  ) : null}
+                  {A.env === 'inperson' ? (
+                    <>
+                      <div className="sub">Training location</div>
+                      <div className="loc">
+                        <Icon name="map-pin" />
+                        <div>
+                          <b>TFN Hub, Awka</b>
+                          <span className="small muted">{hubAddress}</span>
+                        </div>
+                      </div>
+                    </>
+                  ) : null}
+                  {A.type !== 'waitlist' ? (
+                    <p className="small muted" style={{ marginTop: 14 }}>
+                      Remote learning is not yet open for applications. Your place will be in-person
+                      at our Awka location.
+                    </p>
+                  ) : null}
                 </>
               )}
 
@@ -2007,7 +2368,12 @@ export default function ApplyPage() {
                   <h2>Review your application</h2>
                   <p className="muted">
                     Check everything before you{' '}
-                    {A.type === 'scholarship' ? 'submit' : 'continue to payment'}.
+                    {A.type === 'scholarship'
+                      ? 'submit'
+                      : A.type === 'waitlist'
+                        ? 'apply for the waitlist'
+                        : 'continue to payment'}
+                    .
                   </p>
                   <dl className="summary">
                     {(
@@ -2016,7 +2382,9 @@ export default function ApplyPage() {
                           'Application',
                           A.type === 'scholarship' && sc
                             ? 'Scholarship: ' + sc.n
-                            : 'Enrol and pay',
+                            : A.type === 'waitlist'
+                              ? 'Waitlist'
+                              : 'Enrol',
                           1,
                         ],
                         ['Programme', t.short, 1],
@@ -2039,9 +2407,13 @@ export default function ApplyPage() {
                         ['Email', A.email, 2],
                         ['Phone', A.phone, 2],
                         ['WhatsApp', A.wa || A.phone, 2],
-                        ['Location', `${A.state}, ${A.address}`, 2],
-                        ['Education', A.edu, 2],
-                        ['Training environment', 'In-person, TFN Hub, Awka', 3],
+                        ...((A.type === 'waitlist'
+                          ? [['State of residence', A.state, 2]]
+                          : [
+                              ['Location', `${A.state}, ${A.address}`, 2],
+                              ['Education', A.edu, 2],
+                            ]) as Array<[string, string, number]>),
+                        ['Training environment', ENV_LABELS[A.env], 3],
                       ] as Array<[string, string, number]>
                     ).map(([k, v, s]) => (
                       <div key={k}>
@@ -2065,7 +2437,7 @@ export default function ApplyPage() {
                   {A.type === 'scholarship' && sc ? (
                     <div className="costbox">
                       <div>
-                        <span className="muted">Standard course fee</span>
+                        <span className="muted">Course fee</span>
                         <b>{selectedFeeLabel}</b>
                       </div>
                       <div>
@@ -2085,35 +2457,42 @@ export default function ApplyPage() {
                         </b>
                       </div>
                     </div>
-                  ) : (
+                  ) : A.type === 'paid' ? (
                     <div className="costbox">
                       <div>
                         <span className="muted">Course fee</span>
                         <b>{selectedFeeLabel}</b>
                       </div>
-                      <div>
-                        <span className="muted">Total due next</span>
-                        <b>{selectedFeeLabel}</b>
-                      </div>
                     </div>
-                  )}
+                  ) : null}
 
                   {A.type === 'scholarship' ? (
                     <div className="callout" style={{ marginTop: 16 }}>
                       <Icon name="info" />
                       <span>
                         After you submit, we will contact you about the online aptitude test (about
-                        45 minutes). You will receive a decision within 5 working days.
+                        45 minutes). You will receive a decision within {scholarshipDecisionDays}{' '}
+                        working days.
                       </span>
                     </div>
                   ) : null}
                 </>
               )}
 
-              {A.step === 5 && t && (
+              {A.step === 5 && !hasPayRef && (
+                <>
+                  <h2>Application received</h2>
+                  <p className="muted">
+                    You’ll need your reference number before you can pay for your course.
+                  </p>
+                  <MissingReferenceNotice subject="application" />
+                </>
+              )}
+
+              {A.step === 5 && t && hasPayRef && (
                 <>
                   <h2>Pay for your course</h2>
-                  <p className="muted">One standard course fee for every programme.</p>
+                  <p className="muted">Check your total, then choose how to pay.</p>
 
                   <div className="costbox">
                     <div>
@@ -2330,8 +2709,8 @@ export default function ApplyPage() {
                             Your payment window has expired
                           </div>
                           <p>
-                            For security, we hold your seat for {PAY_WINDOW_MIN} minutes at a time.
-                            Start a new window to get fresh payment details.
+                            For security, we hold your seat for {paymentWindowMinutes} minutes at a
+                            time. Start a new window to get fresh payment details.
                           </p>
                           <div style={{ marginTop: 14 }}>
                             <button
@@ -2396,9 +2775,36 @@ export default function ApplyPage() {
                           const left = Math.max(0, A.pay.deadline - nowMs);
                           const m = Math.floor(left / 60000);
                           const s = Math.floor((left % 60000) / 1000);
-                          const bankName = activePayment?.bank?.bank_name || BANK.bank;
-                          const accountName = activePayment?.bank?.account_name || BANK.name;
-                          const accountNo = activePayment?.bank?.account_number || BANK.no;
+                          const bankName = activePayment?.bank?.bank_name?.trim();
+                          const accountName = activePayment?.bank?.account_name?.trim();
+                          const accountNo = activePayment?.bank?.account_number?.trim();
+
+                          // Show the API's bank details as sent; if any are missing, don't invite a transfer.
+                          if (!bankName || !accountName || !accountNo) {
+                            return (
+                              <div className="vres bad" style={{ marginTop: 0 }} role="alert">
+                                <div className="vh">
+                                  <Icon name="circle-alert" />
+                                  Bank transfer isn’t available right now
+                                </div>
+                                <p>
+                                  We couldn’t load our account details, so please don’t make a
+                                  transfer yet. Your application is saved. You can try again, choose{' '}
+                                  <b>Pay online</b> above, or contact us on <SupportContacts />.
+                                </p>
+                                <div style={{ marginTop: 14 }}>
+                                  <button
+                                    type="button"
+                                    className="btn btn-brand btn-sm"
+                                    onClick={handleInitiateTransfer}
+                                  >
+                                    Try again
+                                  </button>
+                                </div>
+                              </div>
+                            );
+                          }
+
                           const narration = activePayment?.narration || A.pay.ref;
                           const amountLabel = activePayment?.amount_due || liveTotalDueLabel;
                           const amountCopy =
@@ -2449,7 +2855,7 @@ export default function ApplyPage() {
                                 <i
                                   id="pbar"
                                   style={{
-                                    width: `${Math.min(100, (left / (PAY_WINDOW_MIN * 60000)) * 100)}%`,
+                                    width: `${Math.min(100, (left / (paymentWindowMinutes * 60000)) * 100)}%`,
                                   }}
                                 />
                               </div>
@@ -2490,7 +2896,7 @@ export default function ApplyPage() {
               )}
 
               <div className="wnav">
-                {A.step > 1 ? (
+                {A.step > 1 && (A.step < 5 || hasPayRef) ? (
                   <button type="button" className="btn btn-line" onClick={handleBack}>
                     <Icon name="arrow-left" />
                     Back

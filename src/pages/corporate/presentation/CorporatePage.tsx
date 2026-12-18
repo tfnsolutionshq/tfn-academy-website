@@ -1,17 +1,10 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import {
-  CORP_AREAS,
-  CORP_FIT,
-  CORP_FORMATS,
-  CORP_STEPS,
-  CORP_WHO,
-  EMAIL_REGEX,
-  NG_PHONE_REGEX,
-} from '@/shared/constants/academyData';
+import { EMAIL_REGEX, NG_PHONE_REGEX } from '@/shared/constants/academyData';
 import { Icon } from '@/shared/components/ui/Icon';
 import { Photo, Scene } from '@/shared/components/ui/Illustrations';
-import { Skeleton, Spinner } from '@/shared/components/ui/Loading';
+import { SectionError, Skeleton, Spinner } from '@/shared/components/ui/Loading';
+import { useSite } from '@/shared/context/SiteContext';
 import { useToast } from '@/shared/context/ToastContext';
 import { useCorporateOverviewQuery, useCorporateRequestMutation } from '@/hooks/queries';
 import type {
@@ -19,12 +12,8 @@ import type {
   CorporateDeliveryPreference,
 } from '@/core/api';
 
-const toSlug = (s: string) =>
-  s
-    .toLowerCase()
-    .replace(/&/g, 'and')
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '');
+const FIT_ICONS = ['building-2', 'wrench', 'users'];
+const FORMAT_ICONS = ['presentation', 'rocket', 'calendar'];
 
 const DELIVERY_LABELS: Record<CorporateDeliveryPreference, string> = {
   on_site: 'On-site',
@@ -47,7 +36,13 @@ const INITIAL_FORM = {
 
 export default function CorporatePage() {
   const { showToast } = useToast();
-  const { data: apiCorp, isLoading: isCorpLoading } = useCorporateOverviewQuery();
+  const { siteName, contactPhone, contactPhoneDisplay } = useSite();
+  const {
+    data: apiCorp,
+    isLoading: isCorpLoading,
+    isError: isCorpError,
+    refetch: refetchCorp,
+  } = useCorporateOverviewQuery();
   const { mutateAsync: submitCorpRequest, isPending: isSubmitting } =
     useCorporateRequestMutation();
 
@@ -58,60 +53,42 @@ export default function CorporatePage() {
   const [showProposalForm, setShowProposalForm] = useState(false);
 
   const trainingAreas = useMemo(() => {
-    if (apiCorp?.training_areas && apiCorp.training_areas.length > 0) {
-      return [...apiCorp.training_areas]
-        .sort((a, b) => a.sort_order - b.sort_order)
-        .map((a) => ({
-          slug: a.slug,
-          name: a.name,
-          description: a.description,
-          icon: a.icon || 'laptop',
-        }));
-    }
-    return CORP_AREAS.map((a) => ({
-      slug: toSlug(a.t),
-      name: a.t,
-      description: a.d,
-      icon: a.ic,
-    }));
+    if (!apiCorp?.training_areas) return [];
+    return [...apiCorp.training_areas]
+      .sort((a, b) => a.sort_order - b.sort_order)
+      .map((a) => ({
+        slug: a.slug,
+        name: a.name,
+        description: a.description,
+        icon: a.icon || 'laptop',
+      }));
   }, [apiCorp?.training_areas]);
 
   const customisationItems = useMemo(() => {
-    if (apiCorp?.customisation && apiCorp.customisation.length > 0) {
-      return apiCorp.customisation.map((c, idx) => ({
-        name: c.name,
-        description: c.description,
-        icon: CORP_FIT[idx]?.ic || 'wrench',
-      }));
-    }
-    return CORP_FIT.map((f) => ({ name: f.t, description: f.d, icon: f.ic }));
+    if (!apiCorp?.customisation) return [];
+    return apiCorp.customisation.map((c, idx) => ({
+      name: c.name,
+      description: c.description,
+      icon: FIT_ICONS[idx] || 'wrench',
+    }));
   }, [apiCorp?.customisation]);
 
   const formatItems = useMemo(() => {
-    if (apiCorp?.formats && apiCorp.formats.length > 0) {
-      return apiCorp.formats.map((f, idx) => ({
-        name: f.name,
-        description: f.description,
-        icon: CORP_FORMATS[idx]?.ic || 'presentation',
-      }));
-    }
-    return CORP_FORMATS.map((f) => ({ name: f.t, description: f.d, icon: f.ic }));
+    if (!apiCorp?.formats) return [];
+    return apiCorp.formats.map((f, idx) => ({
+      name: f.name,
+      description: f.description,
+      icon: FORMAT_ICONS[idx] || 'presentation',
+    }));
   }, [apiCorp?.formats]);
 
-  const whoWeTrain = useMemo(() => {
-    if (apiCorp?.who_we_train && apiCorp.who_we_train.length > 0) {
-      return apiCorp.who_we_train;
-    }
-    return CORP_WHO;
-  }, [apiCorp?.who_we_train]);
+  const whoWeTrain = useMemo(() => apiCorp?.who_we_train || [], [apiCorp?.who_we_train]);
 
   const processSteps = useMemo(() => {
-    if (apiCorp?.process_steps && apiCorp.process_steps.length > 0) {
-      return [...apiCorp.process_steps]
-        .sort((a, b) => a.step - b.step)
-        .map((s) => [s.title, s.description] as const);
-    }
-    return CORP_STEPS;
+    if (!apiCorp?.process_steps) return [];
+    return [...apiCorp.process_steps]
+      .sort((a, b) => a.step - b.step)
+      .map((s) => [s.title, s.description] as const);
   }, [apiCorp?.process_steps]);
 
   const deliveryOptions = useMemo<CorporateDeliveryPreference[]>(() => {
@@ -342,24 +319,34 @@ export default function CorporatePage() {
               a single programme.
             </p>
           </div>
-          <div className="ccards">
-            {isCorpLoading && !apiCorp
-              ? Array.from({ length: 8 }).map((_, idx) => (
-                  <div key={idx} className="ccard" style={{ display: 'grid', gap: 10 }}>
-                    <Skeleton width="36px" height="36px" radius="10px" />
-                    <Skeleton width="75%" height="20px" radius="6px" />
-                    <Skeleton width="100%" height="14px" radius="4px" />
-                    <Skeleton width="85%" height="14px" radius="4px" />
-                  </div>
-                ))
-              : trainingAreas.map((a) => (
-                  <div key={a.slug} className="ccard">
-                    <Icon name={a.icon} />
-                    <h3>{a.name}</h3>
-                    <p>{a.description}</p>
-                  </div>
-                ))}
-          </div>
+          {isCorpLoading && !apiCorp ? (
+            <div className="ccards">
+              {Array.from({ length: 8 }).map((_, idx) => (
+                <div key={idx} className="ccard" style={{ display: 'grid', gap: 10 }}>
+                  <Skeleton width="36px" height="36px" radius="10px" />
+                  <Skeleton width="75%" height="20px" radius="6px" />
+                  <Skeleton width="100%" height="14px" radius="4px" />
+                  <Skeleton width="85%" height="14px" radius="4px" />
+                </div>
+              ))}
+            </div>
+          ) : isCorpError && !apiCorp ? (
+            <SectionError
+              title="Couldn’t load training areas"
+              message="Please check your internet connection and try again."
+              onRetry={() => void refetchCorp()}
+            />
+          ) : (
+            <div className="ccards">
+              {trainingAreas.map((a) => (
+                <div key={a.slug} className="ccard">
+                  <Icon name={a.icon} />
+                  <h3>{a.name}</h3>
+                  <p>{a.description}</p>
+                </div>
+              ))}
+            </div>
+          )}
           <p className="muted" style={{ marginTop: 22 }}>
             Need something different? We build training around your needs.{' '}
             <a
@@ -791,7 +778,7 @@ export default function CorporatePage() {
                     />
                     <span>
                       <b>
-                        I agree that TFN Academy can use these details to prepare and send a
+                        I agree that {siteName} can use these details to prepare and send a
                         corporate training proposal.
                       </b>
                       <span>We only use your information to respond to this inquiry.</span>
@@ -848,8 +835,8 @@ export default function CorporatePage() {
               </p>
               <div className="btns">
                 {renderCorpCta('Request a proposal', 'btn-accent')}
-                <a className="btn btn-line-w" href="tel:+2347120033922">
-                  Call +234 712 003 3922
+                <a className="btn btn-line-w" href={`tel:${contactPhone}`}>
+                  Call {contactPhoneDisplay}
                 </a>
               </div>
             </div>

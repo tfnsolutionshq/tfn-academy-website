@@ -1,9 +1,9 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { CAREERS, EMAIL_REGEX } from '@/shared/constants/academyData';
+import { EMAIL_REGEX } from '@/shared/constants/academyData';
 import { Icon } from '@/shared/components/ui/Icon';
 import { CustomDropdown, Photo } from '@/shared/components/ui/Illustrations';
-import { Skeleton, Spinner } from '@/shared/components/ui/Loading';
+import { SectionError, Skeleton, Spinner } from '@/shared/components/ui/Loading';
 import { useToast } from '@/shared/context/ToastContext';
 import {
   useCareerApplicationMutation,
@@ -53,37 +53,31 @@ export default function CareersPage() {
   const [submitErr, setSubmitErr] = useState('');
   const [submitted, setSubmitted] = useState<ApiCareerApplicationResponse | null>(null);
 
-  const { data: allApiRoles, isLoading: isRolesLoading } = useCareerRolesQuery('all');
+  const {
+    data: allApiRoles,
+    isLoading: isRolesLoading,
+    isError: isRolesError,
+    refetch: refetchRoles,
+  } = useCareerRolesQuery('all');
   const { data: filteredApiRoles, isFetching: isDeptFetching } = useCareerRolesQuery(careerDept);
   const { data: expandedRoleDetail } = useCareerRoleDetailQuery(lastExpandedCode || undefined);
   const { mutateAsync: submitCareerApp, isPending: isSubmitting } =
     useCareerApplicationMutation();
 
   const allRoles = useMemo<DisplayRole[]>(() => {
-    if (allApiRoles && allApiRoles.length > 0) {
-      return [...allApiRoles]
-        .sort((a, b) => a.sort_order - b.sort_order)
-        .map((r) => ({
-          code: r.code,
-          title: r.title,
-          department: r.department,
-          employmentType: r.employment_type,
-          location: r.location,
-          summary: r.summary,
-          responsibilities: r.responsibilities || [],
-          requirements: r.requirements || [],
-        }));
-    }
-    return CAREERS.map((r) => ({
-      code: r.id,
-      title: r.t,
-      department: r.dept,
-      employmentType: r.type,
-      location: r.loc,
-      summary: r.sum,
-      responsibilities: r.resp,
-      requirements: r.req,
-    }));
+    if (!allApiRoles) return [];
+    return [...allApiRoles]
+      .sort((a, b) => a.sort_order - b.sort_order)
+      .map((r) => ({
+        code: r.code,
+        title: r.title,
+        department: r.department,
+        employmentType: r.employment_type,
+        location: r.location,
+        summary: r.summary,
+        responsibilities: r.responsibilities || [],
+        requirements: r.requirements || [],
+      }));
   }, [allApiRoles]);
 
   const depts = useMemo(
@@ -92,21 +86,20 @@ export default function CareersPage() {
   );
 
   const filteredRoles = useMemo<DisplayRole[]>(() => {
-    const source =
-      filteredApiRoles && filteredApiRoles.length > 0
-        ? [...filteredApiRoles]
-            .sort((a, b) => a.sort_order - b.sort_order)
-            .map((r) => ({
-              code: r.code,
-              title: r.title,
-              department: r.department,
-              employmentType: r.employment_type,
-              location: r.location,
-              summary: r.summary,
-              responsibilities: r.responsibilities || [],
-              requirements: r.requirements || [],
-            }))
-        : allRoles.filter((r) => careerDept === 'all' || r.department === careerDept);
+    const source = filteredApiRoles
+      ? [...filteredApiRoles]
+          .sort((a, b) => a.sort_order - b.sort_order)
+          .map((r) => ({
+            code: r.code,
+            title: r.title,
+            department: r.department,
+            employmentType: r.employment_type,
+            location: r.location,
+            summary: r.summary,
+            responsibilities: r.responsibilities || [],
+            requirements: r.requirements || [],
+          }))
+      : allRoles.filter((r) => careerDept === 'all' || r.department === careerDept);
 
     if (!expandedRoleDetail) return source;
     return source.map((r) =>
@@ -343,22 +336,39 @@ export default function CareersPage() {
           </div>
 
           <div id="roles">
-            <div className="roles">
-              {isRolesLoading && !allApiRoles
-                ? Array.from({ length: 4 }).map((_, idx) => (
-                    <div key={idx} className="role" style={{ padding: 20, display: 'grid', gap: 10 }}>
-                      <Skeleton width="55%" height="22px" radius="6px" />
-                      <div style={{ display: 'flex', gap: 8 }}>
-                        <Skeleton width="76px" height="22px" radius="999px" />
-                        <Skeleton width="76px" height="22px" radius="999px" />
-                        <Skeleton width="120px" height="22px" radius="999px" />
-                      </div>
+            {isRolesLoading && !allApiRoles ? (
+              <div className="roles">
+                {Array.from({ length: 4 }).map((_, idx) => (
+                  <div key={idx} className="role" style={{ padding: 20, display: 'grid', gap: 10 }}>
+                    <Skeleton width="55%" height="22px" radius="6px" />
+                    <div style={{ display: 'flex', gap: 8 }}>
+                      <Skeleton width="76px" height="22px" radius="999px" />
+                      <Skeleton width="76px" height="22px" radius="999px" />
+                      <Skeleton width="120px" height="22px" radius="999px" />
                     </div>
-                  ))
-                : filteredRoles.map((r) => {
-                    const isOpen = !!openRoles[r.code];
-                    return (
-                      <div key={r.code} className={`role ${isOpen ? 'open' : ''}`.trim()}>
+                  </div>
+                ))}
+              </div>
+            ) : isRolesError && !allApiRoles ? (
+              <SectionError
+                title="Couldn’t load open roles"
+                message="Please check your internet connection and try again."
+                onRetry={() => void refetchRoles()}
+              />
+            ) : filteredRoles.length === 0 ? (
+              <div className="empty">
+                <h3>No open roles right now</h3>
+                <p>
+                  We don’t have open positions in this department right now, but you can still send
+                  a General application below.
+                </p>
+              </div>
+            ) : (
+              <div className="roles">
+                {filteredRoles.map((r) => {
+                  const isOpen = !!openRoles[r.code];
+                  return (
+                    <div key={r.code} className={`role ${isOpen ? 'open' : ''}`.trim()}>
                         <button
                           type="button"
                           aria-expanded={isOpen}
@@ -418,9 +428,10 @@ export default function CareersPage() {
                           </div>
                         </div>
                       </div>
-                    );
-                  })}
-            </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
         </div>
       </section>

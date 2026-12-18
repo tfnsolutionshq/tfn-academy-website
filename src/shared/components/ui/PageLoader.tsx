@@ -1,7 +1,7 @@
-import { PagePreloader } from './Loading';
+import { GlobalLoading } from './Loading';
 
 export function PageLoader() {
-  return <PagePreloader message="Loading page..." />;
+  return <GlobalLoading message="Loading page..." />;
 }
 
 export {

@@ -1,8 +1,10 @@
 export * from './home.service';
+export * from './settings.service';
 export * from './faq.service';
 export * from './programme.service';
 export * from './scholarship.service';
 export * from './application.service';
+export * from './waitlist.service';
 export * from './payment.service';
 export * from './kids.service';
 export * from './corporate.service';
@@ -11,4 +13,5 @@ export * from './blog.service';
 export * from './career.service';
 export * from './hub.service';
 export * from './certificate.service';
+export * from './certification.service';
 export * from './contact.service';

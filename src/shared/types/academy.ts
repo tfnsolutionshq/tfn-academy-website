@@ -68,6 +68,7 @@ export interface StudentStory {
   p: number;
   q: string;
   r: string;
+  photoUrl: string | null;
 }
 
 export interface TalentProfile {
@@ -141,12 +142,6 @@ export interface Scholarship {
   ask: string;
   fin: boolean;
   rule?: 'age1830' | 'female' | 'minor';
-}
-
-export interface BankDetails {
-  bank: string;
-  name: string;
-  no: string;
 }
 
 export interface PromoCode {

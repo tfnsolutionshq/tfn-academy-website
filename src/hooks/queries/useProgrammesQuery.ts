@@ -10,26 +10,12 @@ import type {
   ApiProgrammeSummary,
   PaginatedResponse,
 } from '@/core/api';
-import { findTrack } from '@/shared/constants/academyData';
 import type { ProgrammeLevel, Track } from '@/shared/types/academy';
 
 /**
- * Map a lightweight API programme summary into the UI `Track` shape,
- * merging with static fallback metadata when available.
+ * Map a lightweight API programme summary into the UI `Track` shape.
  */
 export function mapApiSummaryToTrack(p: ApiProgrammeSummary): Track {
-  const existing = findTrack(p.slug);
-  if (existing) {
-    return {
-      ...existing,
-      short: p.short_name || existing.short,
-      line: p.tagline || existing.line,
-      tags: p.tags?.length ? p.tags : existing.tags,
-      ic: p.icon || existing.ic,
-      cat: (p.category as Track['cat']) || existing.cat,
-    };
-  }
-
   return {
     slug: p.slug,
     name: p.short_name,

@@ -1,16 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import {
-  EMAIL_REGEX,
-  HUB_ADDRESS,
-  HUB_AMENITIES,
-  HUB_PLANS,
-  HUB_PRICES,
-  HUB_SPACES,
-} from '@/shared/constants/academyData';
+import { EMAIL_REGEX } from '@/shared/constants/academyData';
 import { Icon } from '@/shared/components/ui/Icon';
 import { CtaBand, CustomDropdown, Scene } from '@/shared/components/ui/Illustrations';
-import { Skeleton, Spinner } from '@/shared/components/ui/Loading';
+import { SectionError, Skeleton, Spinner } from '@/shared/components/ui/Loading';
+import { MissingReferenceNotice } from '@/shared/components/ui/SupportNotice';
+import { useSite } from '@/shared/context/SiteContext';
 import { useToast } from '@/shared/context/ToastContext';
 import {
   useHubBookingMutation,
@@ -33,25 +28,19 @@ const pad2 = (n: number) => String(n).padStart(2, '0');
 const ymd = (d: Date) =>
   `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
 
-const SHORT_TO_PLAN: Record<'h' | 'd' | 'm' | 'y', HubPlanCode> = {
-  h: 'hourly',
-  d: 'daily',
-  m: 'monthly',
-  y: 'annual',
-};
-const PLAN_TO_SHORT: Record<HubPlanCode, 'h' | 'd' | 'm' | 'y'> = {
-  hourly: 'h',
-  daily: 'd',
-  monthly: 'm',
-  annual: 'y',
-};
-
 const DEFAULT_MAX: Record<HubPlanCode, number> = {
   hourly: 10,
   daily: 30,
   monthly: 12,
   annual: 5,
 };
+
+const DEFAULT_PLANS: Array<[code: HubPlanCode, label: string, unit: string, description: string]> = [
+  ['hourly', 'Hourly', 'hour', 'Pay for the exact hours you need.'],
+  ['daily', 'Daily', 'day', 'Full-day access up to closing time.'],
+  ['monthly', 'Monthly', 'month', 'Reliable workspace all month long.'],
+  ['annual', 'Annually', 'year', 'Best value for year-round work and meetings.'],
+];
 
 interface DisplayHubSpace {
   slug: string;
@@ -90,6 +79,7 @@ const INITIAL_HUB = {
 
 export default function HubPage() {
   const { showToast } = useToast();
+  const { hubAddress: fallbackHubAddress } = useSite();
   const [hubPrice, setHubPrice] = useState('flexi');
   const [form, setForm] = useState(INITIAL_HUB);
   const [err, setErr] = useState<Record<string, string>>({});
@@ -98,12 +88,17 @@ export default function HubPage() {
   const [refCode, setRefCode] = useState('');
   const [liveQuote, setLiveQuote] = useState<ApiHubQuoteResponse | null>(null);
 
-  const { data: apiHub, isLoading: isHubLoading } = useHubOverviewQuery();
+  const {
+    data: apiHub,
+    isLoading: isHubLoading,
+    isError: isHubError,
+    refetch: refetchHub,
+  } = useHubOverviewQuery();
   const { data: selectedSpaceDetail } = useHubSpaceDetailQuery(form.space || undefined);
   const { mutate: fetchQuote, isPending: isQuoting } = useHubQuoteMutation();
   const { mutateAsync: submitHubBooking, isPending: isSubmitting } = useHubBookingMutation();
 
-  const hubAddress = apiHub?.address || HUB_ADDRESS;
+  const hubAddress = apiHub?.address || fallbackHubAddress;
   const closingTime = apiHub?.closing_time || '18:00';
 
   const plans = useMemo<DisplayHubPlan[]>(() => {
@@ -116,16 +111,13 @@ export default function HubPage() {
         maxUnits: p.max_units || DEFAULT_MAX[p.code] || 10,
       }));
     }
-    return HUB_PLANS.map(([shortKey, label, unit, description]) => {
-      const code = SHORT_TO_PLAN[shortKey];
-      return {
-        code,
-        label,
-        unit,
-        description,
-        maxUnits: DEFAULT_MAX[code],
-      };
-    });
+    return DEFAULT_PLANS.map(([code, label, unit, description]) => ({
+      code,
+      label,
+      unit,
+      description,
+      maxUnits: DEFAULT_MAX[code],
+    }));
   }, [apiHub?.plans]);
 
   const maxUnitsMap = useMemo<Record<HubPlanCode, number>>(() => {
@@ -137,8 +129,10 @@ export default function HubPage() {
   }, [plans]);
 
   const spaces = useMemo<DisplayHubSpace[]>(() => {
-    const mapApiSpace = (s: NonNullable<typeof apiHub>['spaces'][number], idx: number): DisplayHubSpace => {
-      const local = HUB_SPACES.find((x) => x.id === s.slug);
+    const mapApiSpace = (
+      s: NonNullable<typeof apiHub>['spaces'][number],
+      idx: number,
+    ): DisplayHubSpace => {
       const priceMap: DisplayHubSpace['prices'] = {};
       for (const pr of s.prices || []) {
         const planCode = pr.plan as HubPlanCode;
@@ -156,62 +150,36 @@ export default function HubPage() {
         badge: s.badge,
         description: s.description,
         features: s.features || [],
-        icon: s.icon || local?.ic || 'laptop',
+        icon: s.icon || 'laptop',
         pricePerSeat: s.price_per_seat,
-        sceneVariant: local?.v ?? idx % 3,
+        sceneVariant: idx % 3,
         prices: priceMap,
       };
     };
 
-    if (apiHub?.spaces && apiHub.spaces.length > 0) {
-      const sorted = [...apiHub.spaces]
-        .sort((a, b) => a.sort_order - b.sort_order)
-        .map(mapApiSpace);
-      if (selectedSpaceDetail) {
-        return sorted.map((item, idx) =>
-          item.slug === selectedSpaceDetail.slug ? mapApiSpace(selectedSpaceDetail, idx) : item,
-        );
-      }
-      return sorted;
+    if (!apiHub?.spaces) return [];
+    const sorted = [...apiHub.spaces]
+      .sort((a, b) => a.sort_order - b.sort_order)
+      .map(mapApiSpace);
+    if (selectedSpaceDetail) {
+      return sorted.map((item, idx) =>
+        item.slug === selectedSpaceDetail.slug ? mapApiSpace(selectedSpaceDetail, idx) : item,
+      );
     }
+    return sorted;
+  }, [apiHub?.spaces, selectedSpaceDetail]);
 
-    return HUB_SPACES.map((x) => {
-      const priceMap: DisplayHubSpace['prices'] = {};
-      const staticPrices = HUB_PRICES[x.id] || {};
-      for (const [shortKey, val] of Object.entries(staticPrices)) {
-        const code = SHORT_TO_PLAN[shortKey as 'h' | 'd' | 'm' | 'y'];
-        if (code && typeof val === 'number') {
-          const pInfo = plans.find((p) => p.code === code);
-          priceMap[code] = {
-            naira: val,
-            label: pInfo?.label || code,
-            unit: pInfo?.unit || 'day',
-            formatted: ngn(val),
-          };
-        }
-      }
-      return {
-        slug: x.id,
-        name: x.n,
-        capacity: x.cap,
-        badge: x.tag || null,
-        description: x.d,
-        features: x.feat,
-        icon: x.ic,
-        pricePerSeat: x.id === 'flexi',
-        sceneVariant: x.v,
-        prices: priceMap,
-      };
-    });
-  }, [apiHub?.spaces, plans, selectedSpaceDetail]);
+  useEffect(() => {
+    if (spaces.length > 0 && !spaces.some((s) => s.slug === hubPrice)) {
+      setHubPrice(spaces[0].slug);
+    }
+  }, [spaces, hubPrice]);
 
   const amenities = useMemo(() => {
-    if (apiHub?.amenities && apiHub.amenities.length > 0) {
-      return [...apiHub.amenities]
-        .sort((a, b) => a.sort_order - b.sort_order)
-        .map((a) => [a.icon || 'check', a.title, a.description] as const);
-    }
-    return HUB_AMENITIES;
+    if (!apiHub?.amenities) return [];
+    return [...apiHub.amenities]
+      .sort((a, b) => a.sort_order - b.sort_order)
+      .map((a) => [a.icon || 'check', a.title, a.description] as const);
   }, [apiHub?.amenities]);
 
   const plansForSpace = (slug: string) => {
@@ -310,10 +278,7 @@ export default function HubPage() {
 
   const getEst = () => {
     if (!sp) return null;
-    const pr =
-      sp.prices[form.plan]?.naira ??
-      HUB_PRICES[sp.slug]?.[PLAN_TO_SHORT[form.plan]] ??
-      0;
+    const pr = sp.prices[form.plan]?.naira ?? 0;
     const seat = sp.pricePerSeat ? form.guests : 1;
     const localTotal = pr * form.count * seat;
     const quoteTotalLabel =
@@ -498,11 +463,7 @@ export default function HubPage() {
         notes: form.notes.trim() || undefined,
         consent: form.consent,
       });
-      setRefCode(
-        res?.reference ||
-          res?.id ||
-          'HUB-' + String(Math.floor(10000 + Math.random() * 90000)),
-      );
+      setRefCode(res?.reference || res?.id || '');
       setSent(true);
       showToast('Reservation request sent');
       setTimeout(() => {
@@ -626,64 +587,74 @@ export default function HubPage() {
               a private meeting.
             </p>
           </div>
-          <div className="hspaces">
-            {isHubLoading && !apiHub
-              ? Array.from({ length: 3 }).map((_, idx) => (
-                  <div key={idx} className="hspace" style={{ pointerEvents: 'none' }}>
-                    <Skeleton height="220px" radius="16px" />
-                    <div className="hb" style={{ display: 'grid', gap: 12 }}>
-                      <Skeleton width="100px" height="22px" radius="999px" />
-                      <Skeleton width="65%" height="24px" radius="6px" />
-                      <Skeleton width="100%" height="14px" radius="4px" />
-                      <Skeleton width="85%" height="14px" radius="4px" />
+          {isHubLoading && !apiHub ? (
+            <div className="hspaces">
+              {Array.from({ length: 3 }).map((_, idx) => (
+                <div key={idx} className="hspace" style={{ pointerEvents: 'none' }}>
+                  <Skeleton height="220px" radius="16px" />
+                  <div className="hb" style={{ display: 'grid', gap: 12 }}>
+                    <Skeleton width="100px" height="22px" radius="999px" />
+                    <Skeleton width="65%" height="24px" radius="6px" />
+                    <Skeleton width="100%" height="14px" radius="4px" />
+                    <Skeleton width="85%" height="14px" radius="4px" />
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : isHubError && !apiHub ? (
+            <SectionError
+              title="Couldn’t load hub spaces"
+              message="Please check your internet connection and try again."
+              onRetry={() => void refetchHub()}
+            />
+          ) : (
+            <div className="hspaces">
+              {spaces.map((x) => (
+                <div key={x.slug} className="hspace">
+                  <Scene slot={`space-${x.slug}`} v={x.sceneVariant} />
+                  <div className="hb">
+                    <div className="chips">
+                      {x.badge ? (
+                        <span className="pill ac">{x.badge}</span>
+                      ) : (
+                        <span className="pill ac">Up to {x.capacity} seats</span>
+                      )}
+                    </div>
+                    <h3>{x.name}</h3>
+                    <p className="muted">{x.description}</p>
+                    <ul>
+                      {x.features.map((f) => (
+                        <li key={f}>
+                          <Icon name="check" />
+                          {f}
+                        </li>
+                      ))}
+                    </ul>
+                    <div className="acts">
+                      <button
+                        type="button"
+                        className="btn btn-brand btn-sm"
+                        onClick={() => hubBook(x.slug)}
+                      >
+                        Book this space
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-line btn-sm"
+                        onClick={() => {
+                          setHubPrice(x.slug);
+                          const el = document.getElementById('hub-pricing');
+                          if (el) el.scrollIntoView({ behavior: 'smooth' });
+                        }}
+                      >
+                        See pricing
+                      </button>
                     </div>
                   </div>
-                ))
-              : spaces.map((x) => (
-                  <div key={x.slug} className="hspace">
-                    <Scene slot={`space-${x.slug}`} v={x.sceneVariant} />
-                    <div className="hb">
-                      <div className="chips">
-                        {x.badge ? (
-                          <span className="pill ac">{x.badge}</span>
-                        ) : (
-                          <span className="pill ac">Up to {x.capacity} seats</span>
-                        )}
-                      </div>
-                      <h3>{x.name}</h3>
-                      <p className="muted">{x.description}</p>
-                      <ul>
-                        {x.features.map((f) => (
-                          <li key={f}>
-                            <Icon name="check" />
-                            {f}
-                          </li>
-                        ))}
-                      </ul>
-                      <div className="acts">
-                        <button
-                          type="button"
-                          className="btn btn-brand btn-sm"
-                          onClick={() => hubBook(x.slug)}
-                        >
-                          Book this space
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-line btn-sm"
-                          onClick={() => {
-                            setHubPrice(x.slug);
-                            const el = document.getElementById('hub-pricing');
-                            if (el) el.scrollIntoView({ behavior: 'smooth' });
-                          }}
-                        >
-                          See pricing
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                ))}
-          </div>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       </section>
 
@@ -800,27 +771,31 @@ export default function HubPage() {
                 Thanks, {form.name.split(' ')[0]}. The hub team will confirm availability and next
                 steps with you by email or WhatsApp.
               </p>
-              <div className="ref">
-                <Icon name="flag" />
-                <span>{refCode}</span>
-                <button
-                  type="button"
-                  className="iconbtn sm"
-                  aria-label="Copy reservation reference"
-                  title="Copy reservation reference"
-                  onClick={() => {
-                    (navigator.clipboard
-                      ? navigator.clipboard.writeText(refCode)
-                      : Promise.reject()
-                    ).then(
-                      () => showToast('Reference copied'),
-                      () => showToast('Copy not available. Please copy it manually.'),
-                    );
-                  }}
-                >
-                  <Icon name="copy" />
-                </button>
-              </div>
+              {refCode ? (
+                <div className="ref">
+                  <Icon name="flag" />
+                  <span>{refCode}</span>
+                  <button
+                    type="button"
+                    className="iconbtn sm"
+                    aria-label="Copy reservation reference"
+                    title="Copy reservation reference"
+                    onClick={() => {
+                      (navigator.clipboard
+                        ? navigator.clipboard.writeText(refCode)
+                        : Promise.reject()
+                      ).then(
+                        () => showToast('Reference copied'),
+                        () => showToast('Copy not available. Please copy it manually.'),
+                      );
+                    }}
+                  >
+                    <Icon name="copy" />
+                  </button>
+                </div>
+              ) : (
+                <MissingReferenceNotice subject="reservation request" />
+              )}
               <div className="hubsum" style={{ position: 'static', marginTop: 18 }} id="hubsum">
                 {renderSummary()}
               </div>

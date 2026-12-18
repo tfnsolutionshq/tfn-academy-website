@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { CATS, INTERESTS, INT_MAP, TECH, TECHQ, TRACKS } from '@/shared/constants/academyData';
+import { INTERESTS, TECHQ } from '@/shared/constants/academyData';
 import { Icon } from '@/shared/components/ui/Icon';
 import { CtaBand, ProgrammeCard } from '@/shared/components/ui/Illustrations';
-import { ProgrammeCardSkeleton, Spinner } from '@/shared/components/ui/Loading';
+import { ProgrammeCardSkeleton, SectionError, Spinner } from '@/shared/components/ui/Loading';
 import { useSite } from '@/shared/context/SiteContext';
 import {
   mapApiSummaryToTrack,
@@ -33,7 +33,6 @@ export default function ProgramsPage() {
   const [q, setQ] = useState('');
   const [debouncedQ, setDebouncedQ] = useState('');
 
-  // Debounce search input to avoid firing an API call on every keystroke
   useEffect(() => {
     const timer = setTimeout(() => setDebouncedQ(q.trim()), 250);
     return () => clearTimeout(timer);
@@ -45,6 +44,7 @@ export default function ProgramsPage() {
     isLoading: isProgrammesLoading,
     isFetching: isProgrammesFetching,
     isError: isProgrammesError,
+    refetch: refetchProgrammes,
   } = useProgrammesQuery({
     category: pcat !== 'all' ? pcat : undefined,
     q: debouncedQ || undefined,
@@ -98,76 +98,34 @@ export default function ProgramsPage() {
   };
 
   const categories = useMemo(() => {
-    if (apiCategories && apiCategories.length > 0) {
-      return [...apiCategories]
-        .sort((a, b) => a.sort_order - b.sort_order)
-        .map((c) => [c.slug, c.name] as const);
-    }
-    return CATS.map((c) => [c.id, c.name] as const);
+    if (!apiCategories) return [];
+    return [...apiCategories]
+      .sort((a, b) => a.sort_order - b.sort_order)
+      .map((c) => [c.slug, c.name] as const);
   }, [apiCategories]);
 
-  const localRecommend = useMemo<Track[]>(() => {
-    if (!a1 || !a2) return [];
-    const pref = +a2;
-    const map = INT_MAP[a1] || [];
-    return TRACKS.map((t) => {
-      const i = map.indexOf(t.slug);
-      return {
-        t,
-        sc: (i > -1 ? 3 + (4 - i) * 0.1 : 0) + (2 - Math.abs((TECH[t.slug] ?? 0) - pref)),
-      };
-    })
-      .sort((a, b) => b.sc - a.sc)
-      .slice(0, 3)
-      .map((x) => x.t);
-  }, [a1, a2]);
-
   const recommendedTracks = useMemo<Track[]>(() => {
-    if (apiRecommendations && apiRecommendations.length > 0) {
-      return [...apiRecommendations]
-        .sort((a, b) => (a.rank ?? 99) - (b.rank ?? 99))
-        .slice(0, 3)
-        .map(mapApiSummaryToTrack);
-    }
-    return localRecommend;
-  }, [apiRecommendations, localRecommend]);
-
-  const trimmedQ = q.trim().toLowerCase();
-  const localFiltered = useMemo(
-    () =>
-      TRACKS.filter(
-        (t) =>
-          (pcat === 'all' || t.cat === pcat) &&
-          (!trimmedQ ||
-            JSON.stringify([
-              t.name,
-              t.line,
-              t.tags,
-              t.tools,
-              t.certs,
-              t.levels.map((l) => l.mods.map((m) => m.n + ' ' + m.t)),
-            ])
-              .toLowerCase()
-              .includes(trimmedQ)),
-      ),
-    [pcat, trimmedQ],
-  );
+    if (!apiRecommendations) return [];
+    return [...apiRecommendations]
+      .sort((a, b) => (a.rank ?? 99) - (b.rank ?? 99))
+      .slice(0, 3)
+      .map(mapApiSummaryToTrack);
+  }, [apiRecommendations]);
 
   const displayedProgrammes = useMemo<Track[]>(() => {
-    if (!isProgrammesError && apiProgrammesPage?.data) {
-      return apiProgrammesPage.data.map(mapApiSummaryToTrack);
-    }
-    return localFiltered;
-  }, [apiProgrammesPage, isProgrammesError, localFiltered]);
+    if (!apiProgrammesPage?.data) return [];
+    return apiProgrammesPage.data.map(mapApiSummaryToTrack);
+  }, [apiProgrammesPage]);
 
   const totalCount = useMemo(() => {
     if (apiCategories && apiCategories.length > 0) {
-      return apiCategories.reduce((sum, c) => sum + (c.programmes_count || 0), 0) || TRACKS.length;
+      const sum = apiCategories.reduce((acc, c) => acc + (c.programmes_count || 0), 0);
+      if (sum > 0) return sum;
     }
-    if (pcat === 'all' && !debouncedQ && apiProgrammesPage?.meta?.total) {
+    if (pcat === 'all' && !debouncedQ && apiProgrammesPage?.meta?.total !== undefined) {
       return apiProgrammesPage.meta.total;
     }
-    return TRACKS.length;
+    return apiProgrammesPage?.meta?.total ?? null;
   }, [apiCategories, apiProgrammesPage?.meta?.total, debouncedQ, pcat]);
 
   return (
@@ -179,7 +137,9 @@ export default function ProgramsPage() {
             <Icon name="chevron-down" />
             <span>Programmes</span>
           </div>
-          <h1>{totalCount} programmes. Pick your path.</h1>
+          <h1>
+            {totalCount !== null ? `${totalCount} programmes. ` : ''}Pick your path.
+          </h1>
           <p className="lede">
             Every programme is a complete course on its own, with hands-on projects, soft skills
             and certification prep built in.
@@ -234,6 +194,22 @@ export default function ProgramsPage() {
               <div className="match" style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
                 <Spinner size="sm" variant="brand" label="Finding best matches..." />
                 <span className="muted">Finding your best matches...</span>
+              </div>
+            ) : isRecommendError ? (
+              <div className="match">
+                <p className="muted">We couldn’t fetch recommendations right now.</p>
+                <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
+                  <button
+                    type="button"
+                    className="btn btn-brand btn-sm"
+                    onClick={() => triggerRecommend(a1, a2)}
+                  >
+                    Try again
+                  </button>
+                  <button type="button" className="btn btn-line btn-sm" onClick={handleResetFinder}>
+                    Start over
+                  </button>
+                </div>
               </div>
             ) : (
               <div className="match">
@@ -296,15 +272,34 @@ export default function ProgramsPage() {
                 <ProgrammeCardSkeleton />
                 <ProgrammeCardSkeleton />
               </div>
+            ) : isProgrammesError && !apiProgrammesPage ? (
+              <SectionError
+                title="Couldn’t load programmes"
+                message="Please check your internet connection and try again."
+                onRetry={() => void refetchProgrammes()}
+              />
             ) : !displayedProgrammes.length ? (
               <div className="empty">
-                <h3>No programme matches “{q}”</h3>
-                <p>Try a tool name like React, AWS or Excel, or clear the search.</p>
-                <p style={{ marginTop: 18 }}>
-                  <button type="button" className="btn btn-line btn-sm" onClick={() => setQ('')}>
-                    Clear search
-                  </button>
+                <h3>{q ? `No programme matches “${q}”` : 'No programmes found'}</h3>
+                <p>
+                  {q
+                    ? 'Try a tool name like React, AWS or Excel, or clear the search.'
+                    : 'No programmes are available in this category yet.'}
                 </p>
+                {q || pcat !== 'all' ? (
+                  <p style={{ marginTop: 18 }}>
+                    <button
+                      type="button"
+                      className="btn btn-line btn-sm"
+                      onClick={() => {
+                        setQ('');
+                        setPcat('all');
+                      }}
+                    >
+                      Reset filters
+                    </button>
+                  </p>
+                ) : null}
               </div>
             ) : (
               <>
@@ -313,7 +308,8 @@ export default function ProgramsPage() {
                   style={{ marginBottom: 16, display: 'flex', alignItems: 'center', gap: 8 }}
                 >
                   <span>
-                    Showing {displayedProgrammes.length} of {totalCount} programmes
+                    Showing {displayedProgrammes.length}
+                    {totalCount !== null ? ` of ${totalCount}` : ''} programmes
                   </span>
                   {isProgrammesFetching && <Spinner size="xs" variant="muted" label="Updating..." />}
                 </p>

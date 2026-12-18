@@ -3,10 +3,18 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useState,
   type ReactNode,
 } from 'react';
+import type { ApiPublicFeatures, ApiPublicSettings } from '@/core/api';
+import { usePublicSettingsQuery } from '@/hooks/queries/useSettingsQuery';
+import {
+  HUB_ADDRESS,
+  PAY_WINDOW_MINUTES,
+  WHATSAPP_SUPPORT_NUMBER,
+} from '@/shared/constants/academyData';
 import { useToast } from '@/shared/context/ToastContext';
 
 function lum(hex: string) {
@@ -15,6 +23,35 @@ function lum(hex: string) {
     return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
   });
   return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+}
+
+function formatPhoneDisplay(phone: string): string {
+  const clean = phone.trim();
+  const match = clean.match(/^\+234(\d{3})(\d{3})(\d{4})$/);
+  if (match) {
+    return `+234 ${match[1]} ${match[2]} ${match[3]}`;
+  }
+  return clean;
+}
+
+function deriveMark(name: string): string {
+  const firstWord = name.split(/\s+/)[0] || 'TFN';
+  if (firstWord.length <= 4) return firstWord.toUpperCase();
+  const initials = name
+    .split(/\s+/)
+    .map((w) => w[0] || '')
+    .join('')
+    .toUpperCase();
+  return initials.slice(0, 3) || 'TFN';
+}
+
+function buildDynamicFaviconDataUri(mark: string, primaryHex: string, secondaryHex: string): string {
+  const pc = /^#[0-9a-f]{6}$/i.test(primaryHex) ? primaryHex : '#1F4FE0';
+  const sc = /^#[0-9a-f]{6}$/i.test(secondaryHex) ? secondaryHex : '#FF7A1A';
+  const safeMark = (mark || 'TFN').replace(/[<>&"']/g, '');
+  const fontSize = safeMark.length > 3 ? 17 : 21;
+  const svg = `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><defs><clipPath id='c'><rect width='64' height='64' rx='16'/></clipPath></defs><g clip-path='url(#c)'><rect width='64' height='64' fill='${pc}'/><circle cx='56' cy='56' r='18' fill='${sc}'/></g><text x='32' y='39' text-anchor='middle' fill='#ffffff' font-family='system-ui,sans-serif' font-weight='800' font-size='${fontSize}'>${safeMark}</text></svg>`;
+  return `data:image/svg+xml,${encodeURIComponent(svg)}`;
 }
 
 export interface ApplyPreset {
@@ -35,6 +72,14 @@ export interface ConsultPreset {
   key: number;
 }
 
+const DEFAULT_FEATURES: ApiPublicFeatures = {
+  hub: true,
+  corporate: true,
+  kids: true,
+  talent: true,
+  careers: true,
+};
+
 interface SiteContextValue {
   review: boolean;
   setReview: (val: boolean) => void;
@@ -50,12 +95,10 @@ interface SiteContextValue {
   applyColor: (key: 'brand' | 'accent', hex: string, persist?: boolean) => boolean;
   resetColors: () => void;
   photos: Record<string, string>;
-  pickPhoto: (slot: string) => void;
   resetPhotos: () => void;
   videos: Record<string, string>;
   vid: string;
   setVid: (id: string) => void;
-  pickVideo: (id: string) => void;
   openDdId: string | null;
   setOpenDdId: (id: string | null) => void;
   applyPreset: ApplyPreset;
@@ -72,32 +115,45 @@ interface SiteContextValue {
   startCorpProposal: () => void;
   finderScrollKey: number;
   triggerFinderScroll: () => void;
+  // Public settings from GET /settings/public
+  publicSettings: ApiPublicSettings | null;
+  isSettingsLoaded: boolean;
+  isSettingsReady: boolean;
+  siteName: string;
+  siteMark: string;
+  logoUrl: string | null;
+  features: ApiPublicFeatures;
+  contactEmail: string;
+  contactPhone: string;
+  contactPhoneDisplay: string;
+  whatsappNumber: string;
+  hubAddress: string;
+  courseFeeLabel: string;
+  courseFeeNaira: number | null;
+  paymentWindowMinutes: number;
+  scholarshipDecisionDays: number;
 }
 
 const SiteContext = createContext<SiteContextValue | null>(null);
 
-function loadInitialPhotos(): Record<string, string> {
-  if (typeof window === 'undefined') return {};
-  try {
-    const raw = window.localStorage.getItem('tfn-photos');
-    if (!raw) return {};
-    const parsed = JSON.parse(raw);
-    return parsed && typeof parsed === 'object' ? parsed : {};
-  } catch {
-    return {};
-  }
-}
-
 export function SiteProvider({ children }: { children: ReactNode }) {
   const { showToast } = useToast();
-  const [review, setReview] = useState(true);
+  const {
+    data: publicSettingsData,
+    isSuccess: isSettingsLoaded,
+    isError: isSettingsError,
+  } = usePublicSettingsQuery();
+  const publicSettings = publicSettingsData ?? null;
+  const isSettingsReady = Boolean(publicSettings) || isSettingsLoaded || isSettingsError;
+
+  const [review, setReview] = useState(false);
   const [panel, setPanel] = useState<'review' | 'profile' | null>(null);
   const [profId, setProfId] = useState<string | null>(null);
   const [highlightOdId, setHighlightOdId] = useState<string | null>(null);
   const [brand, setBrand] = useState('#1F4FE0');
   const [accent, setAccent] = useState('#FF7A1A');
-  const [photos, setPhotos] = useState<Record<string, string>>(loadInitialPhotos);
-  const [videos, setVideos] = useState<Record<string, string>>({});
+  const [photos, setPhotos] = useState<Record<string, string>>({});
+  const [videos] = useState<Record<string, string>>({});
   const [vid, setVid] = useState('hub');
   const [openDdId, setOpenDdId] = useState<string | null>(null);
 
@@ -108,25 +164,18 @@ export function SiteProvider({ children }: { children: ReactNode }) {
   const [contactPreset, setContactPreset] = useState<ContactPreset>({ key: 0 });
   const [finderScrollKey, setFinderScrollKey] = useState(0);
 
-  const applyColor = useCallback((key: 'brand' | 'accent', hex: string, persist = false) => {
-    if (!/^#[0-9a-f]{6}$/i.test(hex)) return false;
-    if (key === 'brand') setBrand(hex);
-    else setAccent(hex);
+  const applyColor = useCallback((key: 'brand' | 'accent', hex: string) => {
+    const clean = (hex || '').trim();
+    if (!/^#[0-9a-f]{6}$/i.test(clean)) return false;
+    if (key === 'brand') setBrand(clean);
+    else setAccent(clean);
 
-    const L = lum(hex);
+    const L = lum(clean);
     const cw = 1.05 / (L + 0.05);
     const cb = (L + 0.05) / (lum('#0B1230') + 0.05);
     const r = document.documentElement.style;
-    r.setProperty('--' + key, hex);
+    r.setProperty('--' + key, clean);
     r.setProperty(key === 'brand' ? '--on-brand' : '--on-accent', cw >= cb ? '#FFFFFF' : '#0B1230');
-
-    if (persist) {
-      try {
-        window.localStorage.setItem('tfn-' + key, hex);
-      } catch {
-        // ignore
-      }
-    }
     return true;
   }, []);
 
@@ -135,25 +184,43 @@ export function SiteProvider({ children }: { children: ReactNode }) {
     ['--brand', '--accent', '--on-brand', '--on-accent'].forEach((k) => r.removeProperty(k));
     setBrand('#1F4FE0');
     setAccent('#FF7A1A');
+    showToast('Default colours restored');
+  }, [showToast]);
+
+  // Clear any legacy localStorage colour overrides and sync branding colours + favicon from GET /settings/public
+  useEffect(() => {
     try {
       window.localStorage.removeItem('tfn-brand');
       window.localStorage.removeItem('tfn-accent');
     } catch {
       // ignore
     }
-    showToast('TFN colours restored');
-  }, [showToast]);
+  }, []);
 
-  useEffect(() => {
-    try {
-      (['brand', 'accent'] as const).forEach((k) => {
-        const v = window.localStorage.getItem('tfn-' + k);
-        if (v) applyColor(k, v, false);
-      });
-    } catch {
-      // ignore
+  useLayoutEffect(() => {
+    const primary = publicSettings?.branding?.primary_color;
+    const secondary = publicSettings?.branding?.secondary_color;
+    if (primary) applyColor('brand', primary);
+    if (secondary) applyColor('accent', secondary);
+  }, [applyColor, publicSettings?.branding?.primary_color, publicSettings?.branding?.secondary_color]);
+
+  useLayoutEffect(() => {
+    if (!publicSettings) return;
+    const link = document.querySelector<HTMLLinkElement>("link[rel*='icon']");
+    if (!link) return;
+    const logo = publicSettings.branding?.logo_url;
+    if (logo) {
+      link.href = logo;
+    } else {
+      const rawName = (publicSettings.profile?.name || 'TFN Academy').replace(/\s+/g, ' ').trim();
+      const mk = deriveMark(rawName);
+      link.href = buildDynamicFaviconDataUri(
+        mk,
+        publicSettings.branding?.primary_color || '#1F4FE0',
+        publicSettings.branding?.secondary_color || '#FF7A1A',
+      );
     }
-  }, [applyColor]);
+  }, [publicSettings]);
 
   useEffect(() => {
     document.body.classList.toggle('review', review);
@@ -173,51 +240,6 @@ export function SiteProvider({ children }: { children: ReactNode }) {
     setPanel('review');
   }, []);
 
-  const pickPhoto = useCallback(
-    (slot: string) => {
-      const inp = document.createElement('input');
-      inp.type = 'file';
-      inp.accept = 'image/*';
-      inp.onchange = () => {
-        const f = inp.files?.[0];
-        if (!f) return;
-        const rd = new FileReader();
-        rd.onload = () => {
-          const im = new Image();
-          im.onload = () => {
-            const m = 1100;
-            const k = Math.min(1, m / Math.max(im.width, im.height));
-            const c = document.createElement('canvas');
-            c.width = Math.round(im.width * k);
-            c.height = Math.round(im.height * k);
-            const ctx = c.getContext('2d');
-            if (ctx) ctx.drawImage(im, 0, 0, c.width, c.height);
-            const dataUrl = c.toDataURL('image/jpeg', 0.82);
-            setPhotos((prev) => {
-              const next = { ...prev, [slot]: dataUrl };
-              let kept = true;
-              try {
-                window.localStorage.setItem('tfn-photos', JSON.stringify(next));
-              } catch {
-                kept = false;
-              }
-              showToast(
-                kept
-                  ? 'Photo replaced'
-                  : 'Photo shown, but too large to remember after you close the page',
-              );
-              return next;
-            });
-          };
-          if (typeof rd.result === 'string') im.src = rd.result;
-        };
-        rd.readAsDataURL(f);
-      };
-      inp.click();
-    },
-    [showToast],
-  );
-
   const resetPhotos = useCallback(() => {
     setPhotos({});
     try {
@@ -225,29 +247,7 @@ export function SiteProvider({ children }: { children: ReactNode }) {
     } catch {
       // ignore
     }
-    showToast('Photos reset');
-  }, [showToast]);
-
-  const pickVideo = useCallback(
-    (id: string) => {
-      const inp = document.createElement('input');
-      inp.type = 'file';
-      inp.accept = 'video/*';
-      inp.onchange = () => {
-        const f = inp.files?.[0];
-        if (!f) return;
-        const url = URL.createObjectURL(f);
-        setVideos((prev) => {
-          if (prev[id]) URL.revokeObjectURL(prev[id]);
-          return { ...prev, [id]: url };
-        });
-        setVid(id);
-        showToast('Video loaded for this session. Send the file to make it permanent.');
-      };
-      inp.click();
-    },
-    [showToast],
-  );
+  }, []);
 
   const startApplyNew = useCallback(() => {
     setApplyPreset((prev) => ({ key: prev.key + 1 }));
@@ -305,6 +305,46 @@ export function SiteProvider({ children }: { children: ReactNode }) {
     };
   }, [openDdId, panel]);
 
+  const siteName = useMemo(() => {
+    const raw = publicSettings?.profile?.name;
+    if (!raw) return 'TFN Academy';
+    const normalized = raw.replace(/\s+/g, ' ').trim();
+    return normalized || 'TFN Academy';
+  }, [publicSettings?.profile?.name]);
+
+  const siteMark = useMemo(() => deriveMark(siteName), [siteName]);
+  const logoUrl = publicSettings?.branding?.logo_url || null;
+
+  const features = useMemo<ApiPublicFeatures>(() => {
+    if (!publicSettings?.features) return DEFAULT_FEATURES;
+    return {
+      hub: Boolean(publicSettings.features.hub),
+      corporate: Boolean(publicSettings.features.corporate),
+      kids: Boolean(publicSettings.features.kids),
+      talent: Boolean(publicSettings.features.talent),
+      careers: Boolean(publicSettings.features.careers),
+    };
+  }, [publicSettings?.features]);
+
+  const contactEmail = publicSettings?.contact_email || 'info@tfnacademy.ng';
+  const contactPhone = publicSettings?.contact_phone || '+2347120033922';
+  const contactPhoneDisplay = useMemo(() => formatPhoneDisplay(contactPhone), [contactPhone]);
+  const whatsappNumber = (
+    publicSettings?.whatsapp_support_number || WHATSAPP_SUPPORT_NUMBER
+  ).replace(/\D/g, '');
+  const hubAddress = publicSettings?.hub_address || HUB_ADDRESS;
+  const courseFeeNaira =
+    typeof publicSettings?.course_fee_kobo === 'number'
+      ? Math.round(publicSettings.course_fee_kobo / 100)
+      : null;
+  const courseFeeLabel =
+    publicSettings?.course_fee ||
+    (courseFeeNaira !== null ? `NGN ${courseFeeNaira.toLocaleString('en-NG')}` : '');
+  const paymentWindowMinutes =
+    publicSettings?.payment_window_minutes || PAY_WINDOW_MINUTES;
+  const scholarshipDecisionDays =
+    publicSettings?.scholarship_decision_working_days || 5;
+
   const value = useMemo(
     () => ({
       review,
@@ -321,12 +361,10 @@ export function SiteProvider({ children }: { children: ReactNode }) {
       applyColor,
       resetColors,
       photos,
-      pickPhoto,
       resetPhotos,
       videos,
       vid,
       setVid,
-      pickVideo,
       openDdId,
       setOpenDdId,
       applyPreset,
@@ -343,6 +381,22 @@ export function SiteProvider({ children }: { children: ReactNode }) {
       startCorpProposal,
       finderScrollKey,
       triggerFinderScroll,
+      publicSettings,
+      isSettingsLoaded,
+      isSettingsReady,
+      siteName,
+      siteMark,
+      logoUrl,
+      features,
+      contactEmail,
+      contactPhone,
+      contactPhoneDisplay,
+      whatsappNumber,
+      hubAddress,
+      courseFeeLabel,
+      courseFeeNaira,
+      paymentWindowMinutes,
+      scholarshipDecisionDays,
     }),
     [
       review,
@@ -357,11 +411,9 @@ export function SiteProvider({ children }: { children: ReactNode }) {
       applyColor,
       resetColors,
       photos,
-      pickPhoto,
       resetPhotos,
       videos,
       vid,
-      pickVideo,
       openDdId,
       applyPreset,
       startApplyNew,
@@ -375,6 +427,22 @@ export function SiteProvider({ children }: { children: ReactNode }) {
       startCorpProposal,
       finderScrollKey,
       triggerFinderScroll,
+      publicSettings,
+      isSettingsLoaded,
+      isSettingsReady,
+      siteName,
+      siteMark,
+      logoUrl,
+      features,
+      contactEmail,
+      contactPhone,
+      contactPhoneDisplay,
+      whatsappNumber,
+      hubAddress,
+      courseFeeLabel,
+      courseFeeNaira,
+      paymentWindowMinutes,
+      scholarshipDecisionDays,
     ],
   );
 
@@ -388,4 +456,3 @@ export function useSite(): SiteContextValue {
   }
   return ctx;
 }
-
