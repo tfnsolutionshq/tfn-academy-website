@@ -2047,7 +2047,8 @@ export default function ApplyPage() {
                           value={A.state}
                           onChange={(v) => updateField('state', v)}
                           options={STATES.map((v) => ({ v, l: v }))}
-                          placeholder="Choose a location"
+                          placeholder="Choose a state"
+                          searchPlaceholder="Search states"
                         />
                         {err.state ? (
                           <span className="emsg">
