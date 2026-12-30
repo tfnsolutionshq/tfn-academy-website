@@ -1,5 +1,5 @@
 # React Router handles page addresses in the browser, so Apache must serve
-# index.html for any address that isn't a real file. Without this, refreshing
+# the app for any address that isn't a real file. Without this, refreshing
 # or opening a page such as /programmes directly returns a 404.
 <IfModule mod_rewrite.c>
   RewriteEngine On
@@ -8,7 +8,20 @@
   # Missing build files should stay a 404 instead of returning the HTML page.
   RewriteRule ^assets/ - [L]
 
+  # Pages with their own title and link preview are built into _pages, so
+  # /apply is served from _pages/apply.html while the address stays /apply.
+  RewriteCond %{DOCUMENT_ROOT}/_pages/$1.html -f
+  RewriteRule ^(.+?)/?$ _pages/$1.html [L]
+
+  # A programme or blog post published since the last build still opens.
   RewriteCond %{REQUEST_FILENAME} !-f
   RewriteCond %{REQUEST_FILENAME} !-d
-  RewriteRule ^ index.html [L]
+  RewriteRule ^(programmes|blog)/[^/]+/?$ _pages/fallback.html [L]
+
+  # Anything else isn't a page, so tell Google that and show "Page not found".
+  RewriteCond %{REQUEST_FILENAME} !-f
+  RewriteCond %{REQUEST_FILENAME} !-d
+  RewriteRule ^ - [R=404,L]
 </IfModule>
+
+ErrorDocument 404 /_pages/404.html

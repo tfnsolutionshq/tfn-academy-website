@@ -151,7 +151,7 @@ export default function ProgramsPage() {
         <div className="wrap">
           <div className="finder" id="finder">
             <div className="fq">
-              <h3>Not sure where to start?</h3>
+              <h2>Not sure where to start?</h2>
               <span className="small muted">1. What interests you most?</span>
               <div className="chips">
                 {INTERESTS.map(([v, l]) => (
@@ -262,6 +262,7 @@ export default function ProgramsPage() {
             </label>
           </div>
 
+          <h2 className="sr-only">All programmes</h2>
           <div id="plist">
             {isProgrammesLoading && !apiProgrammesPage ? (
               <div className="pgrid">
