@@ -111,6 +111,7 @@ interface ApplyFormState {
   cv: string;
   cvFile: File | null;
   consent: boolean;
+  marketing: boolean;
   prev: boolean;
   disc: ActiveDiscount | null;
   pay: PayState;
@@ -162,6 +163,7 @@ const freshApply = (): ApplyFormState => ({
   cv: '',
   cvFile: null,
   consent: false,
+  marketing: false,
   prev: true,
   disc: null,
   pay: { method: '', deadline: 0, state: 'idle', ref: '' },
@@ -556,6 +558,7 @@ export default function ApplyPage() {
             ...(A.heard ? { heard_about: A.heard } : {}),
             environment: A.env,
             consent: A.consent,
+            marketing_consent: A.marketing,
             ...(isMinorApplicant
               ? {
                   guardian_name: A.guardian.trim(),
@@ -595,6 +598,7 @@ export default function ApplyPage() {
         heard_about: A.heard || 'Other',
         environment: A.env || 'inperson',
         consent: A.consent,
+        marketing_consent: A.marketing,
         ...(A.type === 'scholarship'
           ? {
               scholarship_code: A.schol || null,
@@ -2273,9 +2277,10 @@ export default function ApplyPage() {
                       <span>
                         <b>
                           I confirm the information I have given is accurate and agree that{' '}
-                          {siteName} can store and use it to manage my application.
+                          {siteName} can store and use it to manage my application and contact me
+                          about it.
                         </b>
-                        <span>We only use it to contact you about your application.</span>
+                        <span>Required to apply.</span>
                       </span>
                     </label>
                     {err.consent ? (
@@ -2284,6 +2289,22 @@ export default function ApplyPage() {
                         {err.consent}
                       </span>
                     ) : null}
+
+                    <label className={`check ${A.marketing ? 'on' : ''}`.trim()}>
+                      <input
+                        type="checkbox"
+                        id="apply-marketing"
+                        checked={A.marketing}
+                        onChange={(e) => updateField('marketing', e.target.checked)}
+                      />
+                      <span>
+                        <b>
+                          I agree that {siteName} can send me updates about future cohorts, events
+                          and offers.
+                        </b>
+                        <span>Optional. Your choice does not affect your application.</span>
+                      </span>
+                    </label>
                   </div>
                 </>
               )}
@@ -2414,6 +2435,7 @@ export default function ApplyPage() {
                               ['Location', `${A.state}, ${A.address}`, 2],
                               ['Education', A.edu, 2],
                             ]) as Array<[string, string, number]>),
+                        ['Updates and offers', A.marketing ? 'Yes, send me updates' : 'No', 2],
                         ['Training environment', ENV_LABELS[A.env], 3],
                       ] as Array<[string, string, number]>
                     ).map(([k, v, s]) => (

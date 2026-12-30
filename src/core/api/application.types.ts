@@ -18,6 +18,8 @@ export interface ApiApplicationPayload {
   heard_about: string;
   environment: string;
   consent: boolean;
+  /** Optional: agrees to updates about future cohorts, events and offers. */
+  marketing_consent: boolean;
   // Conditional scholarship fields
   scholarship_code?: string | null;
   motivation?: string;
@@ -60,6 +62,8 @@ export interface ApiWaitlistPayload {
   heard_about?: string;
   environment: TrainingEnvironment;
   consent: boolean;
+  /** Optional: agrees to updates about future cohorts, events and offers. */
+  marketing_consent: boolean;
   // Conditional minor (< 18) fields
   guardian_name?: string;
   guardian_phone?: string;
