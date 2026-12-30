@@ -5,6 +5,8 @@ import { Icon } from '@/shared/components/ui/Icon';
 import { CertChip, Photo, ProgrammeCard } from '@/shared/components/ui/Illustrations';
 import { GlobalLoading, SectionError, Spinner } from '@/shared/components/ui/Loading';
 import { useSite } from '@/shared/context/SiteContext';
+import { programmeMeta, staticPageMeta } from '@/shared/seo/pageMeta';
+import { usePageMeta } from '@/shared/seo/usePageMeta';
 import { useToast } from '@/shared/context/ToastContext';
 import {
   mapApiDetailToTrack,
@@ -48,11 +50,14 @@ export default function ProgramDetailPage() {
     return mapApiDetailToTrack(apiDetail);
   }, [apiDetail]);
 
-  useEffect(() => {
-    if (t?.short) {
-      document.title = `${t.short} | ${siteName}`;
-    }
-  }, [t?.short, siteName]);
+  const isMissing = detailError instanceof ApiError && detailError.status === 404;
+  usePageMeta(
+    apiDetail
+      ? programmeMeta(apiDetail, siteName)
+      : isMissing
+        ? staticPageMeta(`/programmes/${slug}`, siteName)
+        : undefined,
+  );
 
   const { data: relatedApi } = useProgrammesQuery(
     { category: t?.cat, per_page: 6 },
@@ -87,13 +92,12 @@ export default function ProgramDetailPage() {
   }
 
   if (isDetailError || !t) {
-    const isNotFound = detailError instanceof ApiError && detailError.status === 404;
     return (
       <section className="sec">
         <div className="wrap" style={{ maxWidth: 680 }}>
-          {isNotFound ? (
+          {isMissing ? (
             <div className="empty">
-              <h3>Programme not found</h3>
+              <h1>Programme not found</h1>
               <p>This programme may have moved or is no longer available.</p>
               <p style={{ marginTop: 18 }}>
                 <Link className="btn btn-brand btn-sm" to="/programmes">

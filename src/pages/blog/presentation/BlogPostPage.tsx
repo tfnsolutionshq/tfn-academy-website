@@ -1,10 +1,12 @@
-import { useEffect, useMemo } from 'react';
+import { useMemo } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { ApiError } from '@/core/api';
 import { Icon } from '@/shared/components/ui/Icon';
 import { BlogCard, BlogCover } from '@/shared/components/ui/Illustrations';
 import { GlobalLoading, SectionError } from '@/shared/components/ui/Loading';
 import { useSite } from '@/shared/context/SiteContext';
+import { blogPostMeta, staticPageMeta } from '@/shared/seo/pageMeta';
+import { usePageMeta } from '@/shared/seo/usePageMeta';
 import {
   mapApiBlogDetailToPost,
   mapApiBlogSummaryToPost,
@@ -28,11 +30,14 @@ export default function BlogPostPage() {
     return mapApiBlogDetailToPost(apiDetail);
   }, [apiDetail]);
 
-  useEffect(() => {
-    if (b?.t) {
-      document.title = `${b.t} | ${siteName}`;
-    }
-  }, [b?.t, siteName]);
+  const isMissing = detailError instanceof ApiError && detailError.status === 404;
+  usePageMeta(
+    apiDetail
+      ? blogPostMeta(apiDetail, siteName)
+      : isMissing
+        ? staticPageMeta(`/blog/${slug}`, siteName)
+        : undefined,
+  );
 
   const more = useMemo(() => {
     if (!apiDetail?.related_posts) return [];
@@ -44,13 +49,12 @@ export default function BlogPostPage() {
   }
 
   if (isDetailError || !b) {
-    const isNotFound = detailError instanceof ApiError && detailError.status === 404;
     return (
       <section className="sec">
         <div className="wrap" style={{ maxWidth: 680 }}>
-          {isNotFound ? (
+          {isMissing ? (
             <div className="empty">
-              <h3>Article not found</h3>
+              <h1>Article not found</h1>
               <p>This article may have been moved or unpublished.</p>
               <p style={{ marginTop: 18 }}>
                 <Link className="btn btn-brand btn-sm" to="/blog">
@@ -93,7 +97,7 @@ export default function BlogPostPage() {
 
             {b.body.map(([k, v], idx) => {
               if (k === 'p') return <p key={idx}>{v as string}</p>;
-              if (k === 'h') return <h3 key={idx}>{v as string}</h3>;
+              if (k === 'h') return <h2 key={idx}>{v as string}</h2>;
               return (
                 <ul key={idx}>
                   {(v as string[]).map((item) => (

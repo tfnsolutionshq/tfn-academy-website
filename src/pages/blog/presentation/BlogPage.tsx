@@ -99,6 +99,7 @@ export default function BlogPage() {
             </label>
           </div>
 
+          <h2 className="sr-only">Articles</h2>
           <div id="bgrid">
             {isPostsLoading && !apiPostsPage ? (
               <div className="blogs">

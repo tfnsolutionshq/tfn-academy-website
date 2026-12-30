@@ -6,25 +6,10 @@ import { Icon } from '@/shared/components/ui/Icon';
 import { Photo } from '@/shared/components/ui/Illustrations';
 import { PageErrorBoundary } from '@/shared/components/ui/PageErrorBoundary';
 import { useSite } from '@/shared/context/SiteContext';
+import { staticPageMeta } from '@/shared/seo/pageMeta';
+import { usePageMeta } from '@/shared/seo/usePageMeta';
 import { useTalentDetailQuery } from '@/hooks/queries';
 import { SectionError, Spinner } from '@/shared/components/ui/Loading';
-
-const TITLES: Record<string, string> = {
-  '/': 'Learn the skills the world is hiring for',
-  '/programmes': 'Programmes',
-  '/about': 'About',
-  '/admissions': 'Admissions',
-  '/apply': 'Apply',
-  '/contact': 'Contact',
-  '/kids': 'Kids & Teens',
-  '/hire-talents': 'Hire talent',
-  '/verify': 'Verify certificate',
-  '/blog': 'Blog',
-  '/careers': 'Careers',
-  '/hub': 'TFN Hub',
-  '/corporate-training': 'Corporate Training',
-  '/scholarship': 'Scholarship',
-};
 
 function Overlay() {
   const navigate = useNavigate();
@@ -174,9 +159,13 @@ function Overlay() {
 
 export function MainLayout() {
   const { pathname } = useLocation();
-  const { siteName, whatsappNumber, isSettingsReady } = useSite();
+  const { siteName, whatsappNumber } = useSite();
   const progRef = useRef<HTMLDivElement>(null);
   const [showToTop, setShowToTop] = useState(false);
+
+  // Programme and blog post pages set their own details once their content loads.
+  const isDetailPage = /^\/(programmes|blog)\/[^/]+/.test(pathname);
+  usePageMeta(isDetailPage ? undefined : staticPageMeta(pathname, siteName));
 
   const mcta = !['/apply', '/contact', '/verify'].includes(pathname);
 
@@ -187,16 +176,6 @@ export function MainLayout() {
   useEffect(() => {
     window.scrollTo(0, 0);
     document.body.classList.remove('nav-hidden');
-
-    let pageTitle = TITLES[pathname] || 'Learn the skills the world is hiring for';
-    if (pathname.startsWith('/programmes/')) {
-      pageTitle = 'Programme';
-    } else if (pathname.startsWith('/blog/')) {
-      pageTitle = 'Article';
-    }
-    if (isSettingsReady) {
-      document.title = `${pageTitle} | ${siteName}`;
-    }
 
     const timer = setTimeout(() => {
       const els = Array.from(
@@ -229,7 +208,7 @@ export function MainLayout() {
     }, 30);
 
     return () => clearTimeout(timer);
-  }, [pathname, siteName, isSettingsReady]);
+  }, [pathname]);
 
   useEffect(() => {
     let lastY = window.scrollY;

@@ -889,7 +889,7 @@ export default function ApplyPage() {
               <div className="okmark">
                 <Icon name="check" />
               </div>
-              <h2 style={{ fontSize: '2.3rem' }}>You’re on the waitlist</h2>
+              <h1 style={{ fontSize: '2.3rem' }}>You’re on the waitlist</h1>
               <p className="muted">
                 Thank you, {first}. We’ve added you to the waitlist for {appliedShort}.
               </p>
@@ -931,7 +931,7 @@ export default function ApplyPage() {
                   <span />
                 </div>
               </dl>
-              <h3 style={{ marginTop: 32 }}>What happens next</h3>
+              <h2 className="next-title">What happens next</h2>
               <div className="next">
                 <div>
                   <i>1</i>
@@ -982,7 +982,7 @@ export default function ApplyPage() {
               <div className="okmark">
                 <Icon name="check" />
               </div>
-              <h2 style={{ fontSize: '2.3rem' }}>Payment confirmed</h2>
+              <h1 style={{ fontSize: '2.3rem' }}>Payment confirmed</h1>
               <p className="muted">
                 Welcome to {siteName}, {first}. Your seat for {appliedShort} is secured.
               </p>
@@ -1069,7 +1069,7 @@ export default function ApplyPage() {
                 </div>
               </dl>
 
-              <h3 style={{ marginTop: 32 }}>What happens next</h3>
+              <h2 className="next-title">What happens next</h2>
               <div className="next">
                 {WHATSAPP_LINK ? (
                   <div>
@@ -1140,7 +1140,7 @@ export default function ApplyPage() {
             <div className="okmark">
               <Icon name="check" />
             </div>
-            <h2 style={{ fontSize: '2.3rem' }}>Application received</h2>
+            <h1 style={{ fontSize: '2.3rem' }}>Application received</h1>
             <p className="muted">
               Thank you, {first}. We have your {scholName} application for {appliedShort}, and we
               will get in touch soon.
@@ -1182,7 +1182,7 @@ export default function ApplyPage() {
                 Download application receipt
               </button>
             </div>
-            <h3 style={{ marginTop: 32 }}>What happens next</h3>
+            <h2 className="next-title">What happens next</h2>
             <div className="next">
               <div>
                 <i>1</i>
